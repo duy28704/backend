@@ -39,13 +39,13 @@ public class ProductCleanUpScheduler {
 
             if (deletedAt.isBefore(thirtyDaysAgo)) {
                 // Hard delete
-                productService.hardDeleteLaptop(laptop.getId());
-                log.info("[Bộ lập lịch] Tự động xóa vĩnh viễn sản phẩm đã hết hạn khôi phục: {} (ID: {})", laptop.getName(), laptop.getId());
+                productService.hardDeleteLaptop(laptop.getProductId());
+                log.info("[Bộ lập lịch] Tự động xóa vĩnh viễn sản phẩm đã hết hạn khôi phục: {} (ID: {})", laptop.getName(), laptop.getProductId());
             } else if (deletedAt.isBefore(twentySevenDaysAgo)) {
                 // Impending deletion warning (3 days or fewer remaining)
                 long daysRemaining = 30 - ChronoUnit.DAYS.between(deletedAt, now);
                 log.warn("[Cảnh báo Bộ lập lịch] Sản phẩm '{}' (ID: {}) sẽ bị xóa vĩnh viễn sau {} ngày nữa nếu không được khôi phục!",
-                        laptop.getName(), laptop.getId(), daysRemaining);
+                        laptop.getName(), laptop.getProductId(), daysRemaining);
             }
         }
     }

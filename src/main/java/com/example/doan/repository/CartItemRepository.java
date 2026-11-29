@@ -15,11 +15,12 @@ import java.util.Optional;
 public interface CartItemRepository extends JpaRepository<CartItem, Long> {
     List<CartItem> findByUser(User user);
     
+    @Query("SELECT c FROM CartItem c WHERE c.user = ?1 AND c.product.productId = ?2 AND c.configuration = ?3")
     Optional<CartItem> findByUserAndProductIdAndConfiguration(User user, Long productId, String configuration);
     
     @Modifying
     @Transactional
-    @Query("DELETE FROM CartItem c WHERE c.user = ?1 AND c.product.id = ?2 AND c.configuration = ?3")
+    @Query("DELETE FROM CartItem c WHERE c.user = ?1 AND c.product.productId = ?2 AND c.configuration = ?3")
     void deleteByUserAndProductIdAndConfiguration(User user, Long productId, String configuration);
     
     @Modifying

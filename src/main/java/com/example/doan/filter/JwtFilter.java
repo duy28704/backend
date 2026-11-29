@@ -65,39 +65,38 @@ public class JwtFilter extends OncePerRequestFilter {
                 && SecurityContextHolder
                 .getContext()
                 .getAuthentication() == null) {
+            try {
+                UserDetails userDetails =
+                        userDetailsService
+                                .loadUserByUsername(
+                                        username
+                                );
 
-            UserDetails userDetails =
-                    userDetailsService
-                            .loadUserByUsername(
-                                    username
+                // validate JWT
+                if (jwtUtil.validateToken(token)) {
+
+                    UsernamePasswordAuthenticationToken
+                            authentication =
+                            new UsernamePasswordAuthenticationToken(
+                                    userDetails,
+                                    null,
+                                    userDetails.getAuthorities()
                             );
 
-            // validate JWT
-            if (jwtUtil.validateToken(token)) {
+                    authentication.setDetails(
+                            new WebAuthenticationDetailsSource()
+                                    .buildDetails(request)
+                    );
 
-                UsernamePasswordAuthenticationToken
-                        authentication =
-                        new UsernamePasswordAuthenticationToken(
-
-                                userDetails,
-
-                                null,
-
-                                userDetails
-                                        .getAuthorities()
-                        );
-
-                authentication.setDetails(
-                        new WebAuthenticationDetailsSource()
-                                .buildDetails(request)
-                );
-
-                // set security context
-                SecurityContextHolder
-                        .getContext()
-                        .setAuthentication(
-                                authentication
-                        );
+                    // set security context
+                    SecurityContextHolder
+                            .getContext()
+                            .setAuthentication(
+                                    authentication
+                            );
+                }
+            } catch (Exception e) {
+                log.warn("Không thể xác thực JWT cho '{}': {}", username, e.getMessage());
             }
         }
 

@@ -92,7 +92,7 @@ public class ProductService {
         Laptop laptop = new Laptop();
         applyRequest(laptop, request);
         Laptop saved = laptopRepository.save(laptop);
-        log.info("Tạo sản phẩm laptop thành công: ID={}, Tên='{}'", saved.getId(), saved.getName());
+        log.info("Tạo sản phẩm laptop thành công: ID={}, Tên='{}'", saved.getProductId(), saved.getName());
         searchService.indexProduct(saved);
 
         // Gửi thông báo cho Admin/Staff
@@ -100,9 +100,9 @@ public class ProductService {
             String operator = getCurrentUsername();
             notificationService.notifyAllAdmins(
                     "Sản phẩm mới: " + saved.getName(),
-                    operator + " đã thêm sản phẩm '" + saved.getName() + "' (ID " + saved.getId() + ") vào hệ thống.",
+                    operator + " đã thêm sản phẩm '" + saved.getName() + "' (ID " + saved.getProductId() + ") vào hệ thống.",
                     NotificationType.SYSTEM,
-                    String.valueOf(saved.getId()),
+                    String.valueOf(saved.getProductId()),
                     "/admin/products"
             );
         } catch (Exception e) {
@@ -147,9 +147,9 @@ public class ProductService {
             String operator = getCurrentUsername();
             notificationService.notifyAllAdmins(
                     "Cập nhật sản phẩm: " + saved.getName(),
-                    operator + " đã cập nhật sản phẩm '" + saved.getName() + "' (ID " + saved.getId() + ").",
+                    operator + " đã cập nhật sản phẩm '" + saved.getName() + "' (ID " + saved.getProductId() + ").",
                     NotificationType.SYSTEM,
-                    String.valueOf(saved.getId()),
+                    String.valueOf(saved.getProductId()),
                     "/admin/products"
             );
         } catch (Exception e) {
@@ -324,9 +324,9 @@ public class ProductService {
             String operator = getCurrentUsername();
             notificationService.notifyAllAdmins(
                     "Khôi phục sản phẩm: " + saved.getName(),
-                    operator + " đã khôi phục sản phẩm '" + saved.getName() + "' (ID " + saved.getId() + ") từ thùng rác.",
+                    operator + " đã khôi phục sản phẩm '" + saved.getName() + "' (ID " + saved.getProductId() + ") từ thùng rác.",
                     NotificationType.SYSTEM,
-                    String.valueOf(saved.getId()),
+                    String.valueOf(saved.getProductId()),
                     "/admin/products"
             );
         } catch (Exception e) {
@@ -406,7 +406,7 @@ public class ProductService {
     private void applyRequest(Laptop laptop, LaptopRequest request) {
         laptop.setName(request.getName().trim());
         laptop.setPrice(parseDouble(request.getPrice()));
-        laptop.setLink(generateUniqueSlug(laptop.getId(), request.getName(), request.getLink()));
+        laptop.setLink(generateUniqueSlug(laptop.getProductId(), request.getName(), request.getLink()));
         laptop.setImages(trimToNull(request.getImages()));
         laptop.setBrand(trimToNull(request.getBrand()));
         laptop.setDescription(trimToNull(request.getDescription()));
@@ -457,9 +457,6 @@ public class ProductService {
         laptop.setTag(trimToNull(request.getTag()));
         laptop.setShortDescription(trimToNull(request.getShortDescription()));
         laptop.setSpecsJson(trimToNull(request.getSpecsJson()));
-        laptop.setReviewsJson(trimToNull(request.getReviewsJson()));
-        laptop.setRating(request.getRating() != null ? request.getRating() : 5.0);
-        laptop.setReviewCount(request.getReviewCount() != null ? request.getReviewCount() : 0);
 
         laptop.setStockQuantity(request.getStockQuantity() != null ? request.getStockQuantity() : 0);
         laptop.setLowStockThreshold(request.getLowStockThreshold() != null ? request.getLowStockThreshold() : 0);
@@ -472,7 +469,7 @@ public class ProductService {
     private void applyExcelRequest(Laptop laptop, LaptopExcelRequest request) {
         laptop.setName(request.getName().trim());
         laptop.setPrice(parseDouble(request.getPrice()));
-        laptop.setLink(generateUniqueSlug(laptop.getId(), request.getName(), request.getLink()));
+        laptop.setLink(generateUniqueSlug(laptop.getProductId(), request.getName(), request.getLink()));
         laptop.setImages(trimToNull(request.getImages()));
         laptop.setBrand(trimToNull(request.getBrand()));
         laptop.setDescription(trimToNull(request.getDescription()));
@@ -523,9 +520,6 @@ public class ProductService {
         laptop.setTag(trimToNull(request.getTag()));
         laptop.setShortDescription(trimToNull(request.getShortDescription()));
         laptop.setSpecsJson(trimToNull(request.getSpecsJson()));
-        laptop.setReviewsJson(trimToNull(request.getReviewsJson()));
-        laptop.setRating(request.getRating() != null ? request.getRating() : 5.0);
-        laptop.setReviewCount(request.getReviewCount() != null ? request.getReviewCount() : 0);
 
         laptop.setStockQuantity(request.getStockQuantity() != null ? request.getStockQuantity() : 0);
         laptop.setLowStockThreshold(request.getLowStockThreshold() != null ? request.getLowStockThreshold() : 0);
@@ -617,7 +611,7 @@ public class ProductService {
             Optional<Laptop> existing = laptopRepository.findByLink(slug);
             if (existing.isPresent()) {
                 // If it belongs to the laptop being updated, keep it
-                if (laptopId != null && existing.get().getId().equals(laptopId)) {
+                if (laptopId != null && existing.get().getProductId().equals(laptopId)) {
                     break;
                 }
                 slug = baseSlug + "-" + count;

@@ -77,7 +77,4 @@ public class LaptopRequest {
     private String tag;
     private String shortDescription;
     private String specsJson;
-    private String reviewsJson;
-    private Double rating;
-    private Integer reviewCount;
 }

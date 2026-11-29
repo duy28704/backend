@@ -26,8 +26,9 @@ public class AuthController {
         ApiResponse<AuthResponse> response =
                 authService.register(request);
 
+        HttpStatus status = response.getStatus() == 201 ? HttpStatus.CREATED : HttpStatus.OK;
         return ResponseEntity
-                .status(HttpStatus.CREATED)
+                .status(status)
                 .body(response);
     }
 
@@ -73,18 +74,6 @@ public class AuthController {
                 .status(HttpStatus.OK.value())
                 .message("Get turnstile config success")
                 .data(data)
-                .build();
-        return ResponseEntity.ok(response);
-    }
-
-    @GetMapping("/captcha")
-    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> getCaptcha() {
-        java.util.Map<String, Object> captchaData = authService.generateCaptcha();
-        ApiResponse<java.util.Map<String, Object>> response = ApiResponse.<java.util.Map<String, Object>>builder()
-                .timestamp(java.time.LocalDateTime.now())
-                .status(HttpStatus.OK.value())
-                .message("Generate captcha success")
-                .data(captchaData)
                 .build();
         return ResponseEntity.ok(response);
     }

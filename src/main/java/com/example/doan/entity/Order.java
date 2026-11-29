@@ -14,7 +14,16 @@ import java.time.Instant;
 public class Order {
     @Id
     @Column(name = "order_id")
-    private String id; // format NX-xxxxx
+    @com.fasterxml.jackson.annotation.JsonProperty("id")
+    private String orderId; // format NX-xxxxx
+
+    @Column(name = "user_id")
+    private Long userId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id", insertable = false, updatable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private User user;
 
     private String email;
     private String customerName;
@@ -22,18 +31,18 @@ public class Order {
     
     @Column(columnDefinition = "TEXT")
     private String address;
+
+    @Column(columnDefinition = "TEXT")
+    private String note;
     
     private String paymentMethod;
-    private String paymentCardInfo;
+    private String transactionRef;
     private String orderDate;
-    private String deliveryDate;
     private String status;
 
     @Column(columnDefinition = "TEXT")
     private String itemsJson;
 
-    private Double subtotal;
-    private Double shipping;
     private Double total;
 
     @Transient
@@ -41,4 +50,7 @@ public class Order {
     
     @Builder.Default
     private Instant createdAt = Instant.now();
+
+    private Instant updatedAt;
+    private String updatedBy;
 }

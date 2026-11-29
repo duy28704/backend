@@ -34,6 +34,7 @@ public class OrderService {
     private final ObjectMapper objectMapper;
     private final VnPayService vnPayService;
     private final NotificationService notificationService;
+    private final SearchService searchService;
 
     @Transactional
     public Order checkout(Order order, HttpServletRequest request) {
@@ -41,19 +42,15 @@ public class OrderService {
         
         // Generate custom order ID like NX-xxxxx
         String orderId = "NX-" + (10000 + new Random().nextInt(90000));
-        order.setId(orderId);
+        order.setOrderId(orderId);
         order.setOrderDate(java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")));
-        order.setDeliveryDate("Ước tính 2-3 ngày");
+
+        userRepository.findByEmail(order.getEmail()).ifPresent(u -> order.setUserId(u.getUserId()));
         
         if ("vnpay".equalsIgnoreCase(order.getPaymentMethod())) {
             order.setStatus("Chờ thanh toán");
         } else {
             order.setStatus("Chờ xác nhận");
-        }
-
-        // Set default masked card details if visa payment is selected
-        if ("visa".equalsIgnoreCase(order.getPaymentMethod()) && order.getPaymentCardInfo() == null) {
-            order.setPaymentCardInfo("•••• •••• •••• 4242");
         }
 
         // Chống bán vượt tồn kho & trừ tồn kho
@@ -74,7 +71,7 @@ public class OrderService {
                 int stock = laptop.getStockQuantity() != null ? laptop.getStockQuantity() : 0;
                 if (stock < item.getQuantity()) {
                     log.warn("Thanh toán thất bại: Sản phẩm '{}' (ID {}) không đủ tồn kho. Yêu cầu: {}, Hiện có: {}", 
-                            laptop.getName(), laptop.getId(), item.getQuantity(), stock);
+                            laptop.getName(), laptop.getProductId(), item.getQuantity(), stock);
                     throw new IllegalArgumentException("Sản phẩm '" + laptop.getName() + "' chỉ còn lại " + stock + " sản phẩm trong kho. Vui lòng giảm số lượng đặt hàng!");
                 }
             }
@@ -87,11 +84,12 @@ public class OrderService {
 
                 laptop.setStockQuantity(newStock);
                 laptopRepository.save(laptop);
+                searchService.indexProduct(laptop);
                 
-                log.info("Đã khấu trừ tồn kho của sản phẩm '{}' (ID {}): {} -> {}", laptop.getName(), laptop.getId(), previousStock, newStock);
+                log.info("Đã khấu trừ tồn kho của sản phẩm '{}' (ID {}): {} -> {}", laptop.getName(), laptop.getProductId(), previousStock, newStock);
 
                 InventoryTransaction transaction = InventoryTransaction.builder()
-                        .productId(laptop.getId())
+                        .productId(laptop.getProductId())
                         .productName(laptop.getName())
                         .type("EXPORT")
                         .quantityChanged(-item.getQuantity())
@@ -107,9 +105,9 @@ public class OrderService {
                 if (newStock < 5) {
                     notificationService.notifyAllAdmins(
                             "Cảnh báo tồn kho: " + laptop.getName(),
-                            "Sản phẩm '" + laptop.getName() + "' (ID " + laptop.getId() + ") chỉ còn " + newStock + " chiếc trong kho!",
+                            "Sản phẩm '" + laptop.getName() + "' (ID " + laptop.getProductId() + ") chỉ còn " + newStock + " chiếc trong kho!",
                             com.example.doan.entity.NotificationType.INVENTORY,
-                            String.valueOf(laptop.getId()),
+                            String.valueOf(laptop.getProductId()),
                             "/admin/products"
                     );
                 }
@@ -122,7 +120,7 @@ public class OrderService {
         }
 
         Order savedOrder = orderRepository.save(order);
-        log.info("Tạo đơn hàng thành công: Mã đơn={}, Tổng tiền={}, Số lượng sản phẩm={}", savedOrder.getId(), savedOrder.getTotal(), savedOrder.getItemsJson() != null ? "JSON" : "0");
+        log.info("Tạo đơn hàng thành công: Mã đơn={}, Tổng tiền={}, Số lượng sản phẩm={}", savedOrder.getOrderId(), savedOrder.getTotal(), savedOrder.getItemsJson() != null ? "JSON" : "0");
 
         // Gửi thông báo cho khách hàng & Admin
         try {
@@ -131,18 +129,18 @@ public class OrderService {
 
             notificationService.createNotification(
                     username,
-                    "Đặt hàng thành công #" + savedOrder.getId(),
-                    "Đơn hàng #" + savedOrder.getId() + " trị giá " + String.format("%,d", Math.round(savedOrder.getTotal())) + "đ đã được khởi tạo thành công.",
+                    "Đặt hàng thành công #" + savedOrder.getOrderId(),
+                    "Đơn hàng #" + savedOrder.getOrderId() + " trị giá " + String.format("%,d", Math.round(savedOrder.getTotal())) + "đ đã được khởi tạo thành công.",
                     com.example.doan.entity.NotificationType.ORDER,
-                    savedOrder.getId(),
+                    savedOrder.getOrderId(),
                     "/profile"
             );
 
             notificationService.notifyAllAdmins(
-                    "Đơn hàng mới #" + savedOrder.getId(),
-                    "Khách hàng " + savedOrder.getCustomerName() + " vừa đặt đơn hàng #" + savedOrder.getId() + " trị giá " + String.format("%,d", Math.round(savedOrder.getTotal())) + "đ.",
+                    "Đơn hàng mới #" + savedOrder.getOrderId(),
+                    "Khách hàng " + savedOrder.getCustomerName() + " vừa đặt đơn hàng #" + savedOrder.getOrderId() + " trị giá " + String.format("%,d", Math.round(savedOrder.getTotal())) + "đ.",
                     com.example.doan.entity.NotificationType.ORDER,
-                    savedOrder.getId(),
+                    savedOrder.getOrderId(),
                     "/admin/orders"
             );
         } catch (Exception e) {
@@ -150,7 +148,7 @@ public class OrderService {
         }
 
         if ("vnpay".equalsIgnoreCase(savedOrder.getPaymentMethod())) {
-            String paymentUrl = vnPayService.createPaymentUrl(savedOrder.getId(), savedOrder.getTotal(), request);
+            String paymentUrl = vnPayService.createPaymentUrl(savedOrder.getOrderId(), savedOrder.getTotal(), request);
             savedOrder.setPaymentUrl(paymentUrl);
         }
 
@@ -169,19 +167,148 @@ public class OrderService {
     }
 
     @Transactional
-    public void updatePaymentStatus(String orderId, String status) {
+    public void updatePaymentStatus(String orderId, String status, String transactionRef) {
         log.info("Cập nhật trạng thái thanh toán cho đơn hàng: {} thành {}", orderId, status);
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> {
                     log.error("Không tìm thấy đơn hàng để cập nhật trạng thái: {}", orderId);
                     return new IllegalArgumentException("Không tìm thấy đơn hàng: " + orderId);
                 });
+        String previousStatus = order.getStatus();
+        if (transactionRef != null && !transactionRef.isBlank()) {
+            order.setTransactionRef(transactionRef);
+        }
+        if ("Thanh toán thất bại".equalsIgnoreCase(status)
+                && !"Thanh toán thất bại".equalsIgnoreCase(previousStatus)
+                && !"Đã hủy".equalsIgnoreCase(previousStatus)) {
+            restoreStockForOrder(order, "VNPAY", "Hoàn kho do thanh toán VNPAY thất bại, mã đơn: #" + orderId);
+        }
         order.setStatus(status);
+        order.setUpdatedAt(java.time.Instant.now());
+        order.setUpdatedBy("VNPAY");
         orderRepository.save(order);
     }
 
     public List<Order> getHistory(String email) {
         log.info("Đang lấy lịch sử đơn hàng cho email người dùng: {}", email);
         return orderRepository.findByEmailIgnoreCaseOrderByCreatedAtDesc(email);
+    }
+
+    public List<Order> getAllOrders() {
+        return orderRepository.findAllByOrderByCreatedAtDesc();
+    }
+
+    @Transactional
+    public Order updateOrderStatus(String orderId, String newStatus, String updatedBy) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng: " + orderId));
+        if ("Đã hủy".equalsIgnoreCase(order.getStatus())) {
+            throw new IllegalArgumentException("Không thể cập nhật trạng thái đơn hàng đã hủy.");
+        }
+        order.setStatus(newStatus);
+        order.setUpdatedAt(java.time.Instant.now());
+        order.setUpdatedBy(updatedBy);
+        Order saved = orderRepository.save(order);
+
+        try {
+            String username = userRepository.findByEmail(order.getEmail())
+                    .map(User::getUsername)
+                    .orElse(order.getEmail());
+            notificationService.createNotification(
+                    username,
+                    "Cập nhật đơn hàng #" + orderId,
+                    "Đơn hàng #" + orderId + " đã được chuyển sang trạng thái: " + newStatus,
+                    com.example.doan.entity.NotificationType.ORDER,
+                    orderId,
+                    "/profile"
+            );
+        } catch (Exception e) {
+            log.warn("Lỗi gửi thông báo cập nhật đơn hàng: {}", e.getMessage());
+        }
+        return saved;
+    }
+
+    @Transactional
+    public Order cancelOrder(String orderId, String reason, User currentUser) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng: " + orderId));
+
+        boolean canManage = currentUser != null && currentUser.getAuthorities().stream()
+                .anyMatch(a -> "order.manage".equals(a.getAuthority()));
+
+        if (!canManage && (currentUser == null || !order.getEmail().equalsIgnoreCase(currentUser.getEmail()))) {
+            throw new IllegalArgumentException("Bạn không có quyền hủy đơn hàng này.");
+        }
+
+        String currentStatus = order.getStatus() != null ? order.getStatus() : "";
+        if ("Đã hủy".equalsIgnoreCase(currentStatus)) {
+            throw new IllegalArgumentException("Đơn hàng này đã được hủy trước đó.");
+        }
+        if ("Hoàn tất".equalsIgnoreCase(currentStatus)) {
+            throw new IllegalArgumentException("Không thể hủy đơn hàng đã hoàn tất.");
+        }
+        if (!canManage && !"Chờ xác nhận".equalsIgnoreCase(currentStatus) && !"Chờ thanh toán".equalsIgnoreCase(currentStatus)) {
+            throw new IllegalArgumentException("Bạn chỉ có thể hủy đơn hàng khi đang ở trạng thái Chờ xác nhận hoặc Chờ thanh toán.");
+        }
+
+        String actor = currentUser != null ? currentUser.getUsername() : "SYSTEM";
+        String noteText = "Hoàn kho do hủy đơn #" + orderId + (reason != null && !reason.isBlank() ? " - Lý do: " + reason : "");
+        if (!"Thanh toán thất bại".equalsIgnoreCase(currentStatus)) {
+            restoreStockForOrder(order, actor, noteText);
+        }
+
+        order.setStatus("Đã hủy");
+        order.setUpdatedAt(java.time.Instant.now());
+        order.setUpdatedBy(actor);
+        Order saved = orderRepository.save(order);
+
+        try {
+            String username = userRepository.findByEmail(order.getEmail())
+                    .map(User::getUsername)
+                    .orElse(order.getEmail());
+            notificationService.createNotification(
+                    username,
+                    "Đơn hàng #" + orderId + " đã bị hủy",
+                    "Đơn hàng #" + orderId + " đã được hủy." + (reason != null && !reason.isBlank() ? " Lý do: " + reason : ""),
+                    com.example.doan.entity.NotificationType.ORDER,
+                    orderId,
+                    "/profile"
+            );
+        } catch (Exception e) {
+            log.warn("Lỗi gửi thông báo hủy đơn hàng: {}", e.getMessage());
+        }
+        return saved;
+    }
+
+    private void restoreStockForOrder(Order order, String actor, String noteText) {
+        if (order.getItemsJson() == null || order.getItemsJson().isBlank()) return;
+        try {
+            List<OrderItemDto> items = objectMapper.readValue(
+                    order.getItemsJson(),
+                    objectMapper.getTypeFactory().constructCollectionType(List.class, OrderItemDto.class)
+            );
+            for (OrderItemDto item : items) {
+                laptopRepository.findById(item.getId()).ifPresent(laptop -> {
+                    int prev = laptop.getStockQuantity() != null ? laptop.getStockQuantity() : 0;
+                    int next = prev + item.getQuantity();
+                    laptop.setStockQuantity(next);
+                    laptopRepository.save(laptop);
+                    searchService.indexProduct(laptop);
+
+                    inventoryTransactionRepository.save(InventoryTransaction.builder()
+                            .productId(laptop.getProductId())
+                            .productName(laptop.getName())
+                            .type("RETURN")
+                            .quantityChanged(item.getQuantity())
+                            .previousStock(prev)
+                            .newStock(next)
+                            .note(noteText)
+                            .createdBy(actor)
+                            .build());
+                });
+            }
+        } catch (Exception e) {
+            log.error("Lỗi khi hoàn kho cho đơn hàng {}: {}", order.getOrderId(), e.getMessage());
+        }
     }
 }

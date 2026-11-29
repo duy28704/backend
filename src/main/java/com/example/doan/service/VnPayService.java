@@ -43,29 +43,30 @@ public class VnPayService {
         String vnp_IpAddr = request.getHeader("X-Forwarded-For");
         if (vnp_IpAddr == null || vnp_IpAddr.isEmpty() || "unknown".equalsIgnoreCase(vnp_IpAddr)) {
             vnp_IpAddr = request.getRemoteAddr();
+        } else if (vnp_IpAddr.contains(",")) {
+            vnp_IpAddr = vnp_IpAddr.split(",")[0].trim();
         }
-        if ("0:0:0:0:0:0:0:1".equals(vnp_IpAddr)) {
+        if (vnp_IpAddr == null || vnp_IpAddr.contains(":")) {
             vnp_IpAddr = "127.0.0.1";
         }
 
-        Calendar cld = Calendar.getInstance(TimeZone.getTimeZone("Etc/GMT+7"));
-        SimpleDateFormat formatter = new SimpleDateFormat("yyyyMMddHHmmss");
-        String vnp_CreateDate = formatter.format(cld.getTime());
-        
-        cld.add(Calendar.MINUTE, 15);
-        String vnp_ExpireDate = formatter.format(cld.getTime());
+        java.time.ZonedDateTime nowVn = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        java.time.format.DateTimeFormatter formatter = java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+        String vnp_CreateDate = nowVn.format(formatter);
+        String vnp_ExpireDate = nowVn.plusMinutes(15).format(formatter);
 
         Map<String, String> vnp_Params = new HashMap<>();
         vnp_Params.put("vnp_Version", vnp_Version);
         vnp_Params.put("vnp_Command", vnp_Command);
-        vnp_Params.put("vnp_TmnCode", tmnCode);
+        vnp_Params.put("vnp_TmnCode", tmnCode.trim());
         vnp_Params.put("vnp_Amount", String.valueOf(vnp_Amount));
         vnp_Params.put("vnp_CurrCode", "VND");
         vnp_Params.put("vnp_TxnRef", vnp_TxnRef);
         vnp_Params.put("vnp_OrderInfo", vnp_OrderInfo);
         vnp_Params.put("vnp_OrderType", vnp_OrderType);
         vnp_Params.put("vnp_Locale", "vn");
-        vnp_Params.put("vnp_ReturnUrl", returnUrl);
+        vnp_Params.put("vnp_BankCode", "VNPAYQR");
+        vnp_Params.put("vnp_ReturnUrl", returnUrl.trim());
         vnp_Params.put("vnp_IpAddr", vnp_IpAddr);
         vnp_Params.put("vnp_CreateDate", vnp_CreateDate);
         vnp_Params.put("vnp_ExpireDate", vnp_ExpireDate);
@@ -99,10 +100,10 @@ public class VnPayService {
         }
 
         String queryUrl = query.toString();
-        String vnp_SecureHash = hmacSHA512(hashSecret, hashData.toString());
+        String vnp_SecureHash = hmacSHA512(hashSecret.trim(), hashData.toString());
         queryUrl += "&vnp_SecureHash=" + vnp_SecureHash;
 
-        String finalUrl = payUrl + "?" + queryUrl;
+        String finalUrl = payUrl.trim() + "?" + queryUrl;
         log.info("Tạo link thanh toán thành công cho đơn hàng: {}", orderId);
         return finalUrl;
     }
@@ -130,13 +131,13 @@ public class VnPayService {
             }
         }
 
-        String calculatedHash = hmacSHA512(hashSecret, hashData.toString());
+        String calculatedHash = hmacSHA512(hashSecret.trim(), hashData.toString());
         return calculatedHash.equalsIgnoreCase(secureHash);
     }
 
     private String encode(String value) {
         try {
-            return URLEncoder.encode(value, StandardCharsets.UTF_8.toString()).replace("+", "%20");
+            return URLEncoder.encode(value, StandardCharsets.US_ASCII.toString());
         } catch (Exception e) {
             return "";
         }

@@ -44,9 +44,9 @@ public class SearchServiceImpl implements SearchService {
         try {
             LaptopDocument doc = mapToDocument(laptop);
             elasticsearchOperations.save(doc);
-            log.info("Đã đánh chỉ mục sản phẩm ID={} lên Elasticsearch", laptop.getId());
+            log.info("Đã đánh chỉ mục sản phẩm ID={} lên Elasticsearch", laptop.getProductId());
         } catch (Exception e) {
-            log.warn("Không thể lưu sản phẩm ID={} vào Elasticsearch (chế độ dự phòng đang hoạt động). Chi tiết: {}", laptop.getId(), e.getMessage());
+            log.warn("Không thể lưu sản phẩm ID={} vào Elasticsearch (chế độ dự phòng đang hoạt động). Chi tiết: {}", laptop.getProductId(), e.getMessage());
         }
     }
 
@@ -74,7 +74,7 @@ public class SearchServiceImpl implements SearchService {
                 elasticsearchOperations.save(doc);
                 successCount++;
             } catch (Exception e) {
-                log.warn("Lỗi khi đồng bộ sản phẩm ID={}: {}", laptop.getId(), e.getMessage());
+                log.warn("Lỗi khi đồng bộ sản phẩm ID={}: {}", laptop.getProductId(), e.getMessage());
             }
         }
         log.info("Hoàn thành đồng bộ sản phẩm. Thành công: {}/{}", successCount, laptops.size());
@@ -177,8 +177,8 @@ public class SearchServiceImpl implements SearchService {
         }
 
         // Hydrate from DB to maintain sorted relevance returned by ES
-        List<Laptop> dbLaptops = laptopRepository.findByIdIn(ids);
-        Map<Long, Laptop> dbMap = dbLaptops.stream().collect(Collectors.toMap(Laptop::getId, l -> l));
+        List<Laptop> dbLaptops = laptopRepository.findByProductIdIn(ids);
+        Map<Long, Laptop> dbMap = dbLaptops.stream().collect(Collectors.toMap(Laptop::getProductId, l -> l));
 
         List<Laptop> sortedResult = new ArrayList<>();
         for (Long id : ids) {
@@ -275,7 +275,7 @@ public class SearchServiceImpl implements SearchService {
         Double priceVal = laptop.getPrice() != null ? laptop.getPrice() : 0.0;
 
         return LaptopDocument.builder()
-                .id(laptop.getId())
+                .id(laptop.getProductId())
                 .name(laptop.getName())
                 .brand(laptop.getBrand())
                 .category(laptop.getCategory())

@@ -86,7 +86,7 @@ public class InventoryService {
 
         // Record transaction log
         InventoryTransaction transaction = InventoryTransaction.builder()
-                .productId(laptop.getId())
+                .productId(laptop.getProductId())
                 .productName(laptop.getName())
                 .type(type)
                 .quantityChanged(quantityChanged)
@@ -98,7 +98,7 @@ public class InventoryService {
 
         InventoryTransaction savedTx = inventoryTransactionRepository.save(transaction);
         log.info("Giao dịch kho đã được ghi nhận thành công: Mã GD={}, loại={}, sản phẩm='{}', thay đổi số lượng={} ({} -> {})", 
-                savedTx.getId(), type, laptop.getName(), quantityChanged, previousStock, newStock);
+                savedTx.getInventoryTransactionId(), type, laptop.getName(), quantityChanged, previousStock, newStock);
 
         return savedTx;
     }

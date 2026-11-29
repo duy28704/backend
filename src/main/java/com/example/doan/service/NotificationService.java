@@ -36,7 +36,7 @@ public class NotificationService {
         if (recipientUsername == null || title == null) return null;
 
         Notification notification = Notification.builder()
-                .id(UUID.randomUUID().toString())
+                .notificationId(UUID.randomUUID().toString())
                 .recipientUsername(recipientUsername)
                 .title(title)
                 .content(content)
@@ -109,7 +109,7 @@ public class NotificationService {
 
     private NotificationDTO mapToDTO(Notification entity) {
         return NotificationDTO.builder()
-                .id(entity.getId())
+                .id(entity.getNotificationId())
                 .recipientUsername(entity.getRecipientUsername())
                 .title(entity.getTitle())
                 .content(entity.getContent())

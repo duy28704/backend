@@ -22,8 +22,6 @@ public class User implements UserDetails {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long userId;
 
-    private String username;
-
     private String password;
 
     private String email;
@@ -44,20 +42,9 @@ public class User implements UserDetails {
 
     private String role;
 
-    @Column(name = "custom_permissions", length = 1000)
-    private String customPermissions;
-
     private Boolean enabled;
 
-    private Boolean accountNonLocked;
-
-    private Boolean deleted;
-
-    private LocalDateTime createdAt;
-
     private LocalDateTime updatedAt;
-
-    private String createdBy;
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
@@ -71,12 +58,6 @@ public class User implements UserDetails {
     }
 
     public List<String> getActivePermissions() {
-        if (customPermissions != null && !customPermissions.trim().isEmpty()) {
-            return java.util.Arrays.stream(customPermissions.split(","))
-                    .map(String::trim)
-                    .filter(p -> !p.isEmpty())
-                    .collect(java.util.stream.Collectors.toList());
-        }
         return getPermissionsByRole(role);
     }
 
@@ -84,30 +65,25 @@ public class User implements UserDetails {
         if (role == null) return List.of();
         if ("ADMIN".equalsIgnoreCase(role)) {
             return List.of(
-                    "users.read", "users.create", "users.update", "users.delete",
+                    "users.read",
                     "product.view", "product.create", "product.update", "product.delete", "product.hard-delete", "product.import", "product.trash", "product.restore",
                     "inventory.view", "inventory.manage",
                     "stats.view",
                     "order.checkout", "order.view", "order.manage",
-                    "installment.submit", "installment.view",
                     "settings.manage"
-            );
-        } else if ("STAFF".equalsIgnoreCase(role)) {
-            return List.of(
-                    "product.view", "product.create", "product.update", "product.delete", "product.import",
-                    "inventory.view", "inventory.manage",
-                    "stats.view",
-                    "order.view", "order.manage",
-                    "installment.view"
             );
         } else if ("CUSTOMER".equalsIgnoreCase(role)) {
             return List.of(
                     "product.view",
-                    "order.checkout", "order.view",
-                    "installment.submit", "installment.view"
+                    "order.checkout", "order.view"
             );
         }
         return List.of();
+    }
+
+    @Override
+    public String getUsername() {
+        return email;
     }
 
     @Override
@@ -127,6 +103,6 @@ public class User implements UserDetails {
 
     @Override
     public boolean isEnabled() {
-        return true;
+        return !Boolean.FALSE.equals(enabled);
     }
 }

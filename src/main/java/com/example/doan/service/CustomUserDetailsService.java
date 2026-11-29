@@ -23,13 +23,12 @@ public class CustomUserDetailsService
 
         log.info("Tải thông tin người dùng từ hệ thống: '{}'", usernameOrEmail);
         return userRepository
-                .findByUsername(usernameOrEmail)
-                .or(() -> userRepository.findByEmail(usernameOrEmail))
+                .findByEmail(usernameOrEmail)
                 .orElseThrow(
                         () -> {
-                            log.warn("Không tìm thấy người dùng trong hệ thống với tên đăng nhập hoặc email: '{}'", usernameOrEmail);
+                            log.warn("Không tìm thấy người dùng trong hệ thống với email: '{}'", usernameOrEmail);
                             return new UsernameNotFoundException(
-                                    "User Not Found with username or email: " + usernameOrEmail
+                                    "User Not Found with email: " + usernameOrEmail
                             );
                         }
                 );

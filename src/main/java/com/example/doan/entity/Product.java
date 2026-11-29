@@ -19,7 +19,8 @@ public abstract class Product {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "product_id")
-    private Long id;
+    @com.fasterxml.jackson.annotation.JsonProperty("id")
+    private Long productId;
 
     @Column(nullable = false, length = 1000)
     private String name;
@@ -34,12 +35,24 @@ public abstract class Product {
 
     private String brand;
 
+    @Column(name = "brand_id")
+    private Long brandId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "brand_id", insertable = false, updatable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Brand brandEntity;
+
     @Column(length = 255)
     private String category;
 
-    private Double rating;
+    @Column(name = "category_id")
+    private Long categoryId;
 
-    private Integer reviewCount;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "category_id", insertable = false, updatable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Category categoryEntity;
 
     @Column(columnDefinition = "TEXT")
     private String shortDescription;
@@ -49,9 +62,6 @@ public abstract class Product {
 
     @Column(columnDefinition = "TEXT")
     private String specsJson;
-
-    @Column(columnDefinition = "TEXT")
-    private String reviewsJson;
 
     @Column(columnDefinition = "TEXT")
     private String description;

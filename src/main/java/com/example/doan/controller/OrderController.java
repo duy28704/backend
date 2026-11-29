@@ -76,15 +76,16 @@ public class OrderController {
         
         String orderId = queryParams.get("vnp_TxnRef");
         String responseCode = queryParams.get("vnp_ResponseCode");
+        String transactionNo = queryParams.get("vnp_TransactionNo");
         
         String redirectUrl = frontendUrl + "/#shop?vnpay=fail";
         if (isValid) {
             if ("00".equals(responseCode)) {
-                orderService.updatePaymentStatus(orderId, "Đã thanh toán");
+                orderService.updatePaymentStatus(orderId, "Đã thanh toán", transactionNo);
                 log.info("Thanh toán VNPAY thành công cho đơn hàng: {}", orderId);
                 redirectUrl = frontendUrl + "/#shop?vnpay=success&orderId=" + orderId;
             } else {
-                orderService.updatePaymentStatus(orderId, "Thanh toán thất bại");
+                orderService.updatePaymentStatus(orderId, "Thanh toán thất bại", transactionNo);
                 log.warn("Thanh toán VNPAY thất bại cho đơn hàng: {}, Mã phản hồi: {}", orderId, responseCode);
                 redirectUrl = frontendUrl + "/#shop?vnpay=fail&orderId=" + orderId + "&errorCode=" + responseCode;
             }
@@ -121,9 +122,59 @@ public class OrderController {
         return ResponseEntity.ok(response);
     }
 
+    @GetMapping
+    public ResponseEntity<ApiResponse<List<Order>>> getAllOrders() {
+        List<Order> orders = orderService.getAllOrders();
+        return ResponseEntity.ok(ApiResponse.<List<Order>>builder()
+                .timestamp(LocalDateTime.now())
+                .status(HttpStatus.OK.value())
+                .message("Get all orders success")
+                .data(orders)
+                .build());
+    }
+
+    @PutMapping("/{id}/status")
+    public ResponseEntity<ApiResponse<Order>> updateOrderStatus(
+            @PathVariable String id,
+            @RequestBody Map<String, String> body,
+            @AuthenticationPrincipal User user
+    ) {
+        String newStatus = body.get("status");
+        if (newStatus == null || newStatus.isBlank()) {
+            throw new IllegalArgumentException("Trạng thái mới là bắt buộc.");
+        }
+        String actor = user != null ? user.getUsername() : "SYSTEM";
+        Order updated = orderService.updateOrderStatus(id, newStatus, actor);
+        return ResponseEntity.ok(ApiResponse.<Order>builder()
+                .timestamp(LocalDateTime.now())
+                .status(HttpStatus.OK.value())
+                .message("Update order status success")
+                .data(updated)
+                .build());
+    }
+
+    @PutMapping("/{id}/cancel")
+    public ResponseEntity<ApiResponse<Order>> cancelOrder(
+            @PathVariable String id,
+            @RequestBody(required = false) Map<String, String> body,
+            @AuthenticationPrincipal User user
+    ) {
+        String reason = body != null ? body.get("reason") : null;
+        Order cancelled = orderService.cancelOrder(id, reason, user);
+        return ResponseEntity.ok(ApiResponse.<Order>builder()
+                .timestamp(LocalDateTime.now())
+                .status(HttpStatus.OK.value())
+                .message("Cancel order success")
+                .data(cancelled)
+                .build());
+    }
+
     @GetMapping("/dashboard-stats")
-    public ResponseEntity<ApiResponse<DashboardStatsDto>> getDashboardStats() {
-        DashboardStatsDto stats = statsService.getDashboardStats();
+    public ResponseEntity<ApiResponse<DashboardStatsDto>> getDashboardStats(
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate
+    ) {
+        DashboardStatsDto stats = statsService.getDashboardStats(startDate, endDate);
         ApiResponse<DashboardStatsDto> response = ApiResponse.<DashboardStatsDto>builder()
                 .timestamp(LocalDateTime.now())
                 .status(HttpStatus.OK.value())
@@ -131,5 +182,17 @@ public class OrderController {
                 .data(stats)
                 .build();
         return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/dashboard-stats/export")
+    public ResponseEntity<byte[]> exportDashboardStats(
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate
+    ) {
+        byte[] excelBytes = statsService.exportDashboardStatsToExcel(startDate, endDate);
+        return ResponseEntity.ok()
+                .header("Content-Disposition", "attachment; filename=nexus-stats-report.xlsx")
+                .header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                .body(excelBytes);
     }
 }

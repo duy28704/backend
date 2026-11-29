@@ -17,7 +17,7 @@ public class CartItemMapperImpl implements CartItemMapper {
             return null;
         }
         return CartItemDto.builder()
-                .id(item.getProduct().getId())
+                .id(item.getProduct().getProductId())
                 .quantity(item.getQuantity())
                 .configuration(item.getConfiguration())
                 .price(item.getPrice())

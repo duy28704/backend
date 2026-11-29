@@ -13,7 +13,7 @@ public interface LaptopRepository extends JpaRepository<Laptop, Long> {
 
     List<Laptop> findByDeleted(boolean deleted);
 
-    List<Laptop> findByIdIn(Collection<Long> ids);
+    List<Laptop> findByProductIdIn(Collection<Long> ids);
 
     Optional<Laptop> findByLink(String link);
 

@@ -64,23 +64,16 @@ public class SecurityConfig {
                                 "/**"
                         ).permitAll()
 
-                        // Users management APIs
+                        // Users management APIs (Admin read-only + lock/unlock customer accounts)
                         .requestMatchers(
                                 org.springframework.http.HttpMethod.GET,
-                                "/api/v1/users"
+                                "/api/v1/users",
+                                "/api/v1/users/*/orders"
                         ).hasAuthority("users.read")
                         .requestMatchers(
-                                org.springframework.http.HttpMethod.POST,
-                                "/api/v1/users"
-                        ).hasAuthority("users.create")
-                        .requestMatchers(
                                 org.springframework.http.HttpMethod.PUT,
-                                "/api/v1/users/**"
-                        ).hasAuthority("users.update")
-                        .requestMatchers(
-                                org.springframework.http.HttpMethod.DELETE,
-                                "/api/v1/users/**"
-                        ).hasAuthority("users.delete")
+                                "/api/v1/users/*/lock-status"
+                        ).hasRole("ADMIN")
 
                         // Product endpoints (Trash & Restore)
                         .requestMatchers(
@@ -107,8 +100,24 @@ public class SecurityConfig {
                                 "/api/v1/search/sync"
                         ).hasAuthority("product.update")
                         .requestMatchers(
-                                "/api/v1/orders/dashboard-stats"
+                                "/api/v1/orders/dashboard-stats",
+                                "/api/v1/orders/dashboard-stats/export"
                         ).hasAuthority("order.manage")
+                        .requestMatchers(
+                                org.springframework.http.HttpMethod.GET,
+                                "/api/v1/orders"
+                        ).hasAuthority("order.manage")
+                        .requestMatchers(
+                                org.springframework.http.HttpMethod.PUT,
+                                "/api/v1/orders/*/status"
+                        ).hasAuthority("order.manage")
+                        .requestMatchers(
+                                org.springframework.http.HttpMethod.GET,
+                                "/api/v1/categories/**"
+                        ).permitAll()
+                        .requestMatchers(
+                                "/api/v1/categories/**"
+                        ).hasAnyAuthority("product.create", "product.update", "product.delete")
 
                         // Inventory management APIs
                         .requestMatchers(
@@ -151,7 +160,7 @@ public class SecurityConfig {
                         // Generic STAFF APIs
                         .requestMatchers(
                                 "/api/v1/staff/**"
-                        ).hasAnyRole("STAFF", "ADMIN")
+                        ).hasAnyRole("STAFF", "MANAGER", "ADMIN")
 
                         // Generic CUSTOMER APIs
                         .requestMatchers(

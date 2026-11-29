@@ -212,7 +212,7 @@ public class ProductController {
         try {
             Laptop laptop = productService.findLaptopById(id);
             java.io.FileWriter writer = new java.io.FileWriter("d:/doan/backend/debug-laptop.txt");
-            writer.write("ID: " + laptop.getId() + "\n");
+            writer.write("ID: " + laptop.getProductId() + "\n");
             writer.write("Name: " + laptop.getName() + "\n");
             writer.write("SpecsJson: " + laptop.getSpecsJson() + "\n");
             writer.write("cpuTechnology: " + laptop.getCpuTechnology() + "\n");

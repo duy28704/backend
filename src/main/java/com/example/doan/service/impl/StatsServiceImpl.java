@@ -35,9 +35,29 @@ public class StatsServiceImpl implements StatsService {
 
     @Override
     public DashboardStatsDto getDashboardStats() {
-        log.info("Bắt đầu tổng hợp thống kê doanh thu và hoạt động hệ thống...");
-        
-        List<Order> allOrders = orderRepository.findAll();
+        return getDashboardStats(null, null);
+    }
+
+    @Override
+    public DashboardStatsDto getDashboardStats(String startDate, String endDate) {
+        log.info("Bắt đầu tổng hợp thống kê doanh thu và hoạt động hệ thống (startDate={}, endDate={})...", startDate, endDate);
+
+        Instant filterStart = (startDate != null && !startDate.isBlank())
+                ? java.time.LocalDate.parse(startDate.trim()).atStartOfDay(ZoneId.systemDefault()).toInstant()
+                : null;
+        Instant filterEnd = (endDate != null && !endDate.isBlank())
+                ? java.time.LocalDate.parse(endDate.trim()).plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant()
+                : null;
+
+        List<Order> allOrders = orderRepository.findAll().stream()
+                .filter(o -> {
+                    if (filterStart == null && filterEnd == null) return true;
+                    if (o.getCreatedAt() == null) return false;
+                    boolean afterStart = filterStart == null || !o.getCreatedAt().isBefore(filterStart);
+                    boolean beforeEnd = filterEnd == null || o.getCreatedAt().isBefore(filterEnd);
+                    return afterStart && beforeEnd;
+                })
+                .collect(Collectors.toList());
         List<Laptop> activeLaptops = laptopRepository.findByDeleted(false);
         long totalUsers = userRepository.count();
 
@@ -53,22 +73,22 @@ public class StatsServiceImpl implements StatsService {
 
         // 1. Thẻ thống kê (Cards)
         double totalRevenue = allOrders.stream()
-                .filter(o -> !"Hủy".equalsIgnoreCase(o.getStatus()) && !"Thanh toán thất bại".equalsIgnoreCase(o.getStatus()))
+                .filter(o -> !"Hủy".equalsIgnoreCase(o.getStatus()) && !"Đã hủy".equalsIgnoreCase(o.getStatus()) && !"Thanh toán thất bại".equalsIgnoreCase(o.getStatus()))
                 .mapToDouble(o -> o.getTotal() != null ? o.getTotal() : 0.0)
                 .sum();
         double todayRevenue = allOrders.stream()
                 .filter(o -> o.getCreatedAt() != null && o.getCreatedAt().isAfter(todayStart))
-                .filter(o -> !"Hủy".equalsIgnoreCase(o.getStatus()) && !"Thanh toán thất bại".equalsIgnoreCase(o.getStatus()))
+                .filter(o -> !"Hủy".equalsIgnoreCase(o.getStatus()) && !"Đã hủy".equalsIgnoreCase(o.getStatus()) && !"Thanh toán thất bại".equalsIgnoreCase(o.getStatus()))
                 .mapToDouble(o -> o.getTotal() != null ? o.getTotal() : 0.0)
                 .sum();
         double thisMonthRevenue = allOrders.stream()
                 .filter(o -> o.getCreatedAt() != null && o.getCreatedAt().isAfter(monthStart))
-                .filter(o -> !"Hủy".equalsIgnoreCase(o.getStatus()) && !"Thanh toán thất bại".equalsIgnoreCase(o.getStatus()))
+                .filter(o -> !"Hủy".equalsIgnoreCase(o.getStatus()) && !"Đã hủy".equalsIgnoreCase(o.getStatus()) && !"Thanh toán thất bại".equalsIgnoreCase(o.getStatus()))
                 .mapToDouble(o -> o.getTotal() != null ? o.getTotal() : 0.0)
                 .sum();
         double thisYearRevenue = allOrders.stream()
                 .filter(o -> o.getCreatedAt() != null && o.getCreatedAt().isAfter(yearStart))
-                .filter(o -> !"Hủy".equalsIgnoreCase(o.getStatus()) && !"Thanh toán thất bại".equalsIgnoreCase(o.getStatus()))
+                .filter(o -> !"Hủy".equalsIgnoreCase(o.getStatus()) && !"Đã hủy".equalsIgnoreCase(o.getStatus()) && !"Thanh toán thất bại".equalsIgnoreCase(o.getStatus()))
                 .mapToDouble(o -> o.getTotal() != null ? o.getTotal() : 0.0)
                 .sum();
 
@@ -79,9 +99,18 @@ public class StatsServiceImpl implements StatsService {
 
         List<User> allUsers = userRepository.findAll();
         long newCustomers = allUsers.size();
-        long todayCustomers = allUsers.stream().filter(u -> u.getCreatedAt() != null && u.getCreatedAt().isAfter(todayStartLdt)).count();
-        long thisMonthCustomers = allUsers.stream().filter(u -> u.getCreatedAt() != null && u.getCreatedAt().isAfter(monthStartLdt)).count();
-        long thisYearCustomers = allUsers.stream().filter(u -> u.getCreatedAt() != null && u.getCreatedAt().isAfter(yearStartLdt)).count();
+        long todayCustomers = allUsers.stream().filter(u -> {
+            LocalDateTime jd = parseJoinedDate(u.getJoinedDate());
+            return jd != null && !jd.isBefore(todayStartLdt);
+        }).count();
+        long thisMonthCustomers = allUsers.stream().filter(u -> {
+            LocalDateTime jd = parseJoinedDate(u.getJoinedDate());
+            return jd != null && !jd.isBefore(monthStartLdt);
+        }).count();
+        long thisYearCustomers = allUsers.stream().filter(u -> {
+            LocalDateTime jd = parseJoinedDate(u.getJoinedDate());
+            return jd != null && !jd.isBefore(yearStartLdt);
+        }).count();
 
         long totalProducts = activeLaptops.size();
         long todayProducts = activeLaptops.stream().filter(l -> l.getCreatedAt() != null && l.getCreatedAt().isAfter(todayStart)).count();
@@ -125,8 +154,8 @@ public class StatsServiceImpl implements StatsService {
         Map<String, Double> brandRevenueMap = new HashMap<>();
         
         Map<Long, String> laptopBrandMap = activeLaptops.stream()
-                .filter(l -> l.getId() != null && l.getBrand() != null)
-                .collect(Collectors.toMap(Laptop::getId, Laptop::getBrand, (b1, b2) -> b1));
+                .filter(l -> l.getProductId() != null && l.getBrand() != null)
+                .collect(Collectors.toMap(Laptop::getProductId, Laptop::getBrand, (b1, b2) -> b1));
 
         for (Order o : allOrders) {
             if ("Hủy".equalsIgnoreCase(o.getStatus()) || "Thanh toán thất bại".equalsIgnoreCase(o.getStatus())) continue;
@@ -147,7 +176,7 @@ public class StatsServiceImpl implements StatsService {
                         brandRevenueMap.put(brand, brandRevenueMap.getOrDefault(brand, 0.0) + itemTotal);
                     }
                 } catch (Exception e) {
-                    log.error("Lỗi giải mã JSON sản phẩm trong đơn hàng ID={}", o.getId(), e);
+                    log.error("Lỗi giải mã JSON sản phẩm trong đơn hàng ID={}", o.getOrderId(), e);
                 }
             }
         }
@@ -296,5 +325,74 @@ public class StatsServiceImpl implements StatsService {
         if (lower.contains("macbook") || lower.contains("apple")) return "Apple";
         if (lower.contains("gigabyte")) return "Gigabyte";
         return "Other";
+    }
+
+    @Override
+    public byte[] exportDashboardStatsToExcel(String startDate, String endDate) {
+        DashboardStatsDto stats = getDashboardStats(startDate, endDate);
+        try (org.apache.poi.xssf.usermodel.XSSFWorkbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+
+            org.apache.poi.ss.usermodel.Sheet summarySheet = workbook.createSheet("Tong quan");
+            String[][] summaryRows = {
+                    {"Chỉ số", "Giá trị"},
+                    {"Khoảng thời gian", (startDate != null && !startDate.isBlank() ? startDate : "Từ đầu") + " - " + (endDate != null && !endDate.isBlank() ? endDate : "Hiện tại")},
+                    {"Tổng doanh thu (VND)", String.format("%,.0f", stats.getTotalRevenue())},
+                    {"Tổng số đơn hàng", String.valueOf(stats.getTotalOrders())},
+                    {"Tổng số khách hàng", String.valueOf(stats.getNewCustomers())},
+                    {"Tổng số sản phẩm đang bán", String.valueOf(stats.getTotalProducts())}
+            };
+            for (int i = 0; i < summaryRows.length; i++) {
+                org.apache.poi.ss.usermodel.Row row = summarySheet.createRow(i);
+                row.createCell(0).setCellValue(summaryRows[i][0]);
+                row.createCell(1).setCellValue(summaryRows[i][1]);
+            }
+            summarySheet.autoSizeColumn(0);
+            summarySheet.autoSizeColumn(1);
+
+            org.apache.poi.ss.usermodel.Sheet brandSheet = workbook.createSheet("Doanh thu theo hang");
+            org.apache.poi.ss.usermodel.Row bh = brandSheet.createRow(0);
+            bh.createCell(0).setCellValue("Thương hiệu");
+            bh.createCell(1).setCellValue("Doanh thu (VND)");
+            if (stats.getRevenueByBrand() != null) {
+                int r = 1;
+                for (Map<String, Object> item : stats.getRevenueByBrand()) {
+                    org.apache.poi.ss.usermodel.Row row = brandSheet.createRow(r++);
+                    row.createCell(0).setCellValue(String.valueOf(item.getOrDefault("brand", "")));
+                    row.createCell(1).setCellValue(((Number) item.getOrDefault("revenue", 0)).doubleValue());
+                }
+            }
+            brandSheet.autoSizeColumn(0);
+            brandSheet.autoSizeColumn(1);
+
+            org.apache.poi.ss.usermodel.Sheet topSheet = workbook.createSheet("Top san pham");
+            org.apache.poi.ss.usermodel.Row th = topSheet.createRow(0);
+            th.createCell(0).setCellValue("Tên sản phẩm");
+            th.createCell(1).setCellValue("Số lượng bán");
+            if (stats.getTopProducts() != null) {
+                int r = 1;
+                for (Map<String, Object> item : stats.getTopProducts()) {
+                    org.apache.poi.ss.usermodel.Row row = topSheet.createRow(r++);
+                    row.createCell(0).setCellValue(String.valueOf(item.getOrDefault("name", "")));
+                    row.createCell(1).setCellValue(((Number) item.getOrDefault("sold", 0)).longValue());
+                }
+            }
+            topSheet.autoSizeColumn(0);
+            topSheet.autoSizeColumn(1);
+
+            workbook.write(out);
+            return out.toByteArray();
+        } catch (Exception e) {
+            throw new RuntimeException("Lỗi xuất báo cáo Excel: " + e.getMessage(), e);
+        }
+    }
+
+    private LocalDateTime parseJoinedDate(String joinedDate) {
+        if (joinedDate == null || joinedDate.trim().isEmpty()) return null;
+        try {
+            return java.time.LocalDate.parse(joinedDate.trim(), java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")).atStartOfDay();
+        } catch (Exception e) {
+            return null;
+        }
     }
 }

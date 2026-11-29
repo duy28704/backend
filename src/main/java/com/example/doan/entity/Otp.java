@@ -14,7 +14,17 @@ import java.time.Instant;
 public class Otp {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+    @Column(name = "otp_id")
+    @com.fasterxml.jackson.annotation.JsonProperty("id")
+    private Long otpId;
+
+    @Column(name = "user_id")
+    private Long userId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id", insertable = false, updatable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private User user;
 
     @Column(nullable = false)
     private String username;
