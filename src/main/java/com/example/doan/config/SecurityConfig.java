@@ -91,6 +91,10 @@ public class SecurityConfig {
                                 "/api/v1/products/**",
                                 "/api/v1/search"
                         ).permitAll()
+                        .requestMatchers(
+                                org.springframework.http.HttpMethod.POST,
+                                "/api/v1/products/compare/ai-advice"
+                        ).permitAll()
 
                         // Search and stats management APIs
                         .requestMatchers(

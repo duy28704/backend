@@ -1,9 +1,12 @@
 package com.example.doan.controller;
 
+import com.example.doan.dto.CompareAdviceRequest;
+import com.example.doan.dto.CompareAdviceResponse;
 import com.example.doan.dto.LaptopRequest;
 import com.example.doan.entity.Laptop;
 import com.example.doan.response.ApiResponse;
 import com.example.doan.response.ExcelResult;
+import com.example.doan.service.AiCompareService;
 import com.example.doan.service.CloudinaryService;
 import com.example.doan.service.ProductService;
 import com.example.doan.entity.User;
@@ -24,6 +27,7 @@ public class ProductController {
 
     private final ProductService productService;
     private final CloudinaryService cloudinaryService;
+    private final AiCompareService aiCompareService;
 
     // =========================
     // GET ALL PRODUCTS
@@ -238,6 +242,23 @@ public class ProductController {
         } catch (Exception e) {
             return ResponseEntity.status(500).body("Error: " + e.getMessage());
         }
+    }
+
+    // =========================
+    // AI COMPARE ADVICE
+    // =========================
+    @PostMapping("/compare/ai-advice")
+    public ResponseEntity<ApiResponse<CompareAdviceResponse>> getAiCompareAdvice(
+            @RequestBody CompareAdviceRequest request
+    ) {
+        CompareAdviceResponse advice = aiCompareService.generateComparisonAdvice(request);
+        ApiResponse<CompareAdviceResponse> response = ApiResponse.<CompareAdviceResponse>builder()
+                .timestamp(LocalDateTime.now())
+                .status(HttpStatus.OK.value())
+                .message("Generate AI comparison advice success")
+                .data(advice)
+                .build();
+        return ResponseEntity.ok(response);
     }
 
     // =========================

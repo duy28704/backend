@@ -7,17 +7,25 @@ import com.example.doan.entity.InventoryTransaction;
 import com.example.doan.entity.User;
 import com.example.doan.repository.CartItemRepository;
 import com.example.doan.repository.OrderRepository;
+import com.example.doan.repository.ProductRepository;
 import com.example.doan.repository.UserRepository;
 import com.example.doan.repository.LaptopRepository;
 import com.example.doan.repository.InventoryTransactionRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 
@@ -30,6 +38,8 @@ public class OrderService {
     private final UserRepository userRepository;
     private final CartItemRepository cartItemRepository;
     private final LaptopRepository laptopRepository;
+    private final ProductRepository productRepository;
+    private final EntityManager entityManager;
     private final InventoryTransactionRepository inventoryTransactionRepository;
     private final ObjectMapper objectMapper;
     private final VnPayService vnPayService;
@@ -45,7 +55,8 @@ public class OrderService {
         order.setOrderId(orderId);
         order.setOrderDate(java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")));
 
-        userRepository.findByEmail(order.getEmail()).ifPresent(u -> order.setUserId(u.getUserId()));
+        Optional<User> userOpt = userRepository.findByEmail(order.getEmail());
+        userOpt.ifPresent(u -> order.setUserId(u.getUserId()));
         
         if ("vnpay".equalsIgnoreCase(order.getPaymentMethod())) {
             order.setStatus("Chờ thanh toán");
@@ -53,39 +64,54 @@ public class OrderService {
             order.setStatus("Chờ xác nhận");
         }
 
-        // Chống bán vượt tồn kho & trừ tồn kho
+        List<Laptop> updatedLaptops = new ArrayList<>();
+        List<Laptop> lowStockLaptops = new ArrayList<>();
+
+        // Chống bán vượt tồn kho & trừ tồn kho (dùng UPDATE 1 cột tránh Hibernate flush toàn bộ entity 56 cột)
         try {
             List<OrderItemDto> items = objectMapper.readValue(
                     order.getItemsJson(),
                     objectMapper.getTypeFactory().constructCollectionType(List.class, OrderItemDto.class)
             );
 
-            // Bước 1: Kiểm tra tồn kho của tất cả sản phẩm
+            Map<Long, Laptop> laptopMap = new HashMap<>();
+
+            // Bước 1: Kiểm tra tồn kho của tất cả sản phẩm (nạp 1 lần mỗi productId)
             for (OrderItemDto item : items) {
-                Laptop laptop = laptopRepository.findById(item.getId())
-                        .orElseThrow(() -> {
-                            log.error("Thanh toán thất bại: Không tìm thấy sản phẩm với ID {}", item.getId());
-                            return new IllegalArgumentException("Không tìm thấy sản phẩm với ID: " + item.getId());
-                        });
+                Laptop laptop = laptopMap.get(item.getId());
+                if (laptop == null) {
+                    laptop = laptopRepository.findById(item.getId())
+                            .orElseThrow(() -> {
+                                log.error("Thanh toán thất bại: Không tìm thấy sản phẩm với ID {}", item.getId());
+                                return new IllegalArgumentException("Không tìm thấy sản phẩm với ID: " + item.getId());
+                            });
+                    laptopMap.put(item.getId(), laptop);
+                }
 
                 int stock = laptop.getStockQuantity() != null ? laptop.getStockQuantity() : 0;
                 if (stock < item.getQuantity()) {
-                    log.warn("Thanh toán thất bại: Sản phẩm '{}' (ID {}) không đủ tồn kho. Yêu cầu: {}, Hiện có: {}", 
+                    log.warn("Thanh toán thất bại: Sản phẩm '{}' (ID {}) không đủ tồn kho. Yêu cầu: {}, Hiện có: {}",
                             laptop.getName(), laptop.getProductId(), item.getQuantity(), stock);
                     throw new IllegalArgumentException("Sản phẩm '" + laptop.getName() + "' chỉ còn lại " + stock + " sản phẩm trong kho. Vui lòng giảm số lượng đặt hàng!");
                 }
             }
 
-            // Bước 2: Thực hiện trừ kho và ghi lịch sử giao dịch
+            // Bước 2: Detach entity khỏi Persistence Context và trừ kho bằng JPQL UPDATE gọn nhẹ
+            Instant now = Instant.now();
             for (OrderItemDto item : items) {
-                Laptop laptop = laptopRepository.findById(item.getId()).get();
+                Laptop laptop = laptopMap.get(item.getId());
+                entityManager.detach(laptop);
+
+                int updatedRows = productRepository.deductStock(laptop.getProductId(), item.getQuantity(), now);
+                if (updatedRows == 0) {
+                    throw new IllegalArgumentException("Sản phẩm '" + laptop.getName() + "' không đủ số lượng tồn kho. Vui lòng kiểm tra lại!");
+                }
+
                 int previousStock = laptop.getStockQuantity() != null ? laptop.getStockQuantity() : 0;
                 int newStock = previousStock - item.getQuantity();
-
                 laptop.setStockQuantity(newStock);
-                laptopRepository.save(laptop);
-                searchService.indexProduct(laptop);
-                
+                updatedLaptops.add(laptop);
+
                 log.info("Đã khấu trừ tồn kho của sản phẩm '{}' (ID {}): {} -> {}", laptop.getName(), laptop.getProductId(), previousStock, newStock);
 
                 InventoryTransaction transaction = InventoryTransaction.builder()
@@ -101,15 +127,9 @@ public class OrderService {
 
                 inventoryTransactionRepository.save(transaction);
 
-                // Cảnh báo tồn kho nếu < 5 sản phẩm
+                // Đánh dấu cảnh báo tồn kho nếu < 5 sản phẩm (gửi sau khi commit)
                 if (newStock < 5) {
-                    notificationService.notifyAllAdmins(
-                            "Cảnh báo tồn kho: " + laptop.getName(),
-                            "Sản phẩm '" + laptop.getName() + "' (ID " + laptop.getProductId() + ") chỉ còn " + newStock + " chiếc trong kho!",
-                            com.example.doan.entity.NotificationType.INVENTORY,
-                            String.valueOf(laptop.getProductId()),
-                            "/admin/products"
-                    );
+                    lowStockLaptops.add(laptop);
                 }
             }
         } catch (IllegalArgumentException e) {
@@ -122,9 +142,8 @@ public class OrderService {
         Order savedOrder = orderRepository.save(order);
         log.info("Tạo đơn hàng thành công: Mã đơn={}, Tổng tiền={}, Số lượng sản phẩm={}", savedOrder.getOrderId(), savedOrder.getTotal(), savedOrder.getItemsJson() != null ? "JSON" : "0");
 
-        // Gửi thông báo cho khách hàng & Admin
+        // Gửi thông báo cho khách hàng trong transaction chính
         try {
-            Optional<User> userOpt = userRepository.findByEmail(order.getEmail());
             String username = userOpt.isPresent() ? userOpt.get().getUsername() : order.getEmail();
 
             notificationService.createNotification(
@@ -134,14 +153,6 @@ public class OrderService {
                     com.example.doan.entity.NotificationType.ORDER,
                     savedOrder.getOrderId(),
                     "/profile"
-            );
-
-            notificationService.notifyAllAdmins(
-                    "Đơn hàng mới #" + savedOrder.getOrderId(),
-                    "Khách hàng " + savedOrder.getCustomerName() + " vừa đặt đơn hàng #" + savedOrder.getOrderId() + " trị giá " + String.format("%,d", Math.round(savedOrder.getTotal())) + "đ.",
-                    com.example.doan.entity.NotificationType.ORDER,
-                    savedOrder.getOrderId(),
-                    "/admin/orders"
             );
         } catch (Exception e) {
             log.error("Lỗi khi tạo thông báo đặt hàng: {}", e.getMessage());
@@ -154,13 +165,50 @@ public class OrderService {
 
         // Clear user's database cart after successful order creation
         try {
-            Optional<User> userOpt = userRepository.findByEmail(order.getEmail());
             if (userOpt.isPresent()) {
                 cartItemRepository.deleteByUser(userOpt.get());
                 log.info("Đã xóa giỏ hàng trong cơ sở dữ liệu cho email người dùng: {}", order.getEmail());
             }
         } catch (Exception e) {
             log.error("Lỗi khi xóa giỏ hàng trong cơ sở dữ liệu cho email người dùng: {}", order.getEmail(), e);
+        }
+
+        // Chạy đồng bộ Elasticsearch & thông báo Admin SAU KHI transaction DB đã commit sạch
+        Runnable postCommitTasks = () -> {
+            for (Laptop l : updatedLaptops) {
+                try {
+                    searchService.indexProduct(l);
+                } catch (Exception ex) {
+                    log.warn("Lỗi đồng bộ Elasticsearch sau checkout cho ID={}: {}", l.getProductId(), ex.getMessage());
+                }
+            }
+            for (Laptop l : lowStockLaptops) {
+                notificationService.notifyAllAdmins(
+                        "Cảnh báo tồn kho: " + l.getName(),
+                        "Sản phẩm '" + l.getName() + "' (ID " + l.getProductId() + ") chỉ còn " + l.getStockQuantity() + " chiếc trong kho!",
+                        com.example.doan.entity.NotificationType.INVENTORY,
+                        String.valueOf(l.getProductId()),
+                        "/admin/products"
+                );
+            }
+            notificationService.notifyAllAdmins(
+                    "Đơn hàng mới #" + savedOrder.getOrderId(),
+                    "Khách hàng " + savedOrder.getCustomerName() + " vừa đặt đơn hàng #" + savedOrder.getOrderId() + " trị giá " + String.format("%,d", Math.round(savedOrder.getTotal())) + "đ.",
+                    com.example.doan.entity.NotificationType.ORDER,
+                    savedOrder.getOrderId(),
+                    "/admin/orders"
+            );
+        };
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    postCommitTasks.run();
+                }
+            });
+        } else {
+            postCommitTasks.run();
         }
 
         return savedOrder;
@@ -287,13 +335,17 @@ public class OrderService {
                     order.getItemsJson(),
                     objectMapper.getTypeFactory().constructCollectionType(List.class, OrderItemDto.class)
             );
+            List<Laptop> restoredLaptops = new ArrayList<>();
+            Instant now = Instant.now();
+
             for (OrderItemDto item : items) {
                 laptopRepository.findById(item.getId()).ifPresent(laptop -> {
+                    entityManager.detach(laptop);
                     int prev = laptop.getStockQuantity() != null ? laptop.getStockQuantity() : 0;
                     int next = prev + item.getQuantity();
+                    productRepository.restoreStock(laptop.getProductId(), item.getQuantity(), now);
                     laptop.setStockQuantity(next);
-                    laptopRepository.save(laptop);
-                    searchService.indexProduct(laptop);
+                    restoredLaptops.add(laptop);
 
                     inventoryTransactionRepository.save(InventoryTransaction.builder()
                             .productId(laptop.getProductId())
@@ -306,6 +358,28 @@ public class OrderService {
                             .createdBy(actor)
                             .build());
                 });
+            }
+
+            if (!restoredLaptops.isEmpty()) {
+                Runnable syncEs = () -> {
+                    for (Laptop l : restoredLaptops) {
+                        try {
+                            searchService.indexProduct(l);
+                        } catch (Exception ex) {
+                            log.warn("Lỗi đồng bộ Elasticsearch khi hoàn kho ID={}: {}", l.getProductId(), ex.getMessage());
+                        }
+                    }
+                };
+                if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            syncEs.run();
+                        }
+                    });
+                } else {
+                    syncEs.run();
+                }
             }
         } catch (Exception e) {
             log.error("Lỗi khi hoàn kho cho đơn hàng {}: {}", order.getOrderId(), e.getMessage());
