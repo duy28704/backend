@@ -84,7 +84,17 @@ public class SecurityConfig {
                                 "/api/v1/products/*/restore"
                         ).hasAuthority("product.restore")
 
-                        // public products view APIs (GET only, excluding trash)
+                        // AI Chat history APIs (authenticated customers/admins only)
+                        .requestMatchers(
+                                org.springframework.http.HttpMethod.GET,
+                                "/api/v1/products/ai-chat/history"
+                        ).authenticated()
+                        .requestMatchers(
+                                org.springframework.http.HttpMethod.DELETE,
+                                "/api/v1/products/ai-chat/history"
+                        ).authenticated()
+
+                        // public products view APIs (GET only, excluding trash & AI chat history)
                         .requestMatchers(
                                 org.springframework.http.HttpMethod.GET,
                                 "/api/v1/products",
@@ -93,7 +103,7 @@ public class SecurityConfig {
                         ).permitAll()
                         .requestMatchers(
                                 org.springframework.http.HttpMethod.POST,
-                                "/api/v1/products/compare/ai-advice"
+                                "/api/v1/products/ai-chat"
                         ).permitAll()
 
                         // Search and stats management APIs

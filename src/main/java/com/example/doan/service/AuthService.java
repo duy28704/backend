@@ -16,6 +16,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
 
 import com.example.doan.entity.Otp;
@@ -29,6 +30,8 @@ import java.util.HashMap;
 @RequiredArgsConstructor
 @Slf4j
 public class AuthService {
+
+    private static final SecureRandom OTP_RANDOM = new SecureRandom();
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -67,21 +70,7 @@ public class AuthService {
                 throw new RuntimeException("Xác minh bảo mật (CAPTCHA) không thành công. Vui lòng thử lại.");
             }
 
-            String otpCode = String.format("%06d", (int) (Math.random() * 1000000));
-            java.time.Instant now = java.time.Instant.now();
-            try {
-                otpRepository.deleteByExpiryBefore(now);
-            } catch (Exception e) {}
-            otpRepository.deleteByUsername(email);
-
-            Otp otp = Otp.builder()
-                    .username(email)
-                    .code(otpCode)
-                    .expiry(now.plusSeconds(300))
-                    .build();
-            otpRepository.save(otp);
-
-            emailService.sendOtp(email, otpCode);
+            createAndSendOtp(email, email, null);
 
             AuthResponse otpResp = AuthResponse.builder()
                     .username(email)
@@ -200,24 +189,7 @@ public class AuthService {
         }
 
         // 2. Generate and send OTP
-        String otpCode = String.format("%06d", (int) (Math.random() * 1000000));
-        java.time.Instant now = java.time.Instant.now();
-        // Evict expired OTPs in DB
-        try {
-            otpRepository.deleteByExpiryBefore(now);
-        } catch (Exception e) {}
-        
-        // Remove previous OTPs for this user
-        otpRepository.deleteByUsername(user.getUsername());
-
-        Otp otp = Otp.builder()
-                .username(user.getUsername())
-                .code(otpCode)
-                .expiry(now.plusSeconds(300)) // valid for 5 minutes
-                .build();
-        otpRepository.save(otp);
-
-        emailService.sendOtp(user.getEmail(), otpCode);
+        createAndSendOtp(user.getUsername(), user.getEmail(), user.getUserId());
 
         AuthResponse authResponse = AuthResponse.builder()
                 .username(user.getUsername())
@@ -419,25 +391,45 @@ public class AuthService {
         }
 
         // Generate new OTP
-        String otpCode = String.format("%06d", (int) (Math.random() * 1000000));
-        java.time.Instant now = java.time.Instant.now();
-        // Remove previous OTPs for this user/email
-        otpRepository.deleteByUsername(targetKey);
-
-        Otp otp = Otp.builder()
-                .username(targetKey)
-                .code(otpCode)
-                .expiry(now.plusSeconds(300)) // 5 mins
-                .build();
-        otpRepository.save(otp);
-
-        emailService.sendOtp(targetEmail, otpCode);
+        createAndSendOtp(targetKey, targetEmail, user != null ? user.getUserId() : null);
 
         return ApiResponse.<Void>builder()
                 .timestamp(LocalDateTime.now())
                 .status(200)
                 .message("OTP_RESENT")
                 .build();
+    }
+
+    private String generateOtpCode() {
+        return String.format("%06d", OTP_RANDOM.nextInt(1_000_000));
+    }
+
+    private void createAndSendOtp(String usernameKey, String targetEmail, Long userId) {
+        String otpCode = generateOtpCode();
+        java.time.Instant now = java.time.Instant.now();
+        try {
+            otpRepository.deleteByExpiryBefore(now);
+        } catch (Exception ignored) {
+        }
+        otpRepository.deleteByUsername(usernameKey);
+
+        Otp otp = Otp.builder()
+                .userId(userId)
+                .username(usernameKey)
+                .code(otpCode)
+                .expiry(now.plusSeconds(300))
+                .build();
+        Otp saved = otpRepository.save(otp);
+
+        try {
+            emailService.sendOtp(targetEmail, otpCode);
+        } catch (RuntimeException ex) {
+            try {
+                otpRepository.delete(saved);
+            } catch (Exception ignored) {
+            }
+            throw ex;
+        }
     }
 }
 

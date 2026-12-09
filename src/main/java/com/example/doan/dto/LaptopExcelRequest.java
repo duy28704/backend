@@ -24,42 +24,42 @@ public class LaptopExcelRequest {
     @ExcelColumn("Ảnh")
     private String images;
 
-    @ExcelColumn("Kích thước - Khối lượng - Pin - Hãng")
+    @ExcelColumn(value = "Kích thước - Khối lượng - Pin - Hãng", aliases = {"Thương hiệu", "Hãng", "Brand"})
     private String brand;
 
     @ExcelColumn("Mô tả")
     private String description;
 
     // CPU
-    @ExcelColumn("CPU - Công nghệ CPU")
+    @ExcelColumn(value = "Bộ xử lý - Công nghệ CPU", aliases = {"CPU - Công nghệ CPU", "Công nghệ CPU"})
     private String cpuTechnology;
 
-    @ExcelColumn("CPU - Số nhân")
+    @ExcelColumn(value = "Bộ xử lý - Số nhân", aliases = {"CPU - Số nhân", "Số nhân"})
     private String cpuCores;
 
-    @ExcelColumn("CPU - Số luồng")
+    @ExcelColumn(value = "Bộ xử lý - Số luồng", aliases = {"CPU - Số luồng", "Số luồng"})
     private String cpuThreads;
 
-    @ExcelColumn("CPU - Tốc độ CPU")
+    @ExcelColumn(value = "Bộ xử lý - Tốc độ CPU", aliases = {"CPU - Tốc độ CPU", "Tốc độ CPU"})
     private String cpuSpeed;
 
-    @ExcelColumn("CPU - NPU")
+    @ExcelColumn(value = "Bộ xử lý - NPU", aliases = {"CPU - NPU", "NPU"})
     private String npu;
 
-    @ExcelColumn("CPU - Hiệu năng xử lý AI (TOPS)")
+    @ExcelColumn(value = "Bộ xử lý - Hiệu năng xử lý AI (TOPS)", aliases = {"CPU - Hiệu năng xử lý AI (TOPS)"})
     private String cpuAiPerformanceTops;
 
     // GPU
-    @ExcelColumn("GPU - Card màn hình")
+    @ExcelColumn(value = "Đồ hoạ (GPU) - Card màn hình", aliases = {"Đồ họa (GPU) - Card màn hình", "GPU - Card màn hình", "Card màn hình"})
     private String gpuCard;
 
-    @ExcelColumn("GPU - Số nhân")
+    @ExcelColumn(value = "Đồ hoạ (GPU) - Số nhân GPU", aliases = {"Đồ họa (GPU) - Số nhân GPU", "GPU - Số nhân"})
     private String gpuCores;
 
-    @ExcelColumn("GPU - TGP")
+    @ExcelColumn(value = "Đồ hoạ (GPU) - Công suất đồ hoạ - TGP", aliases = {"Đồ họa (GPU) - Công suất đồ họa - TGP", "GPU - TGP"})
     private String gpuTgp;
 
-    @ExcelColumn("GPU - TOPS")
+    @ExcelColumn(value = "Đồ hoạ (GPU) - Hiệu năng xử lý AI (TOPS)", aliases = {"Đồ họa (GPU) - Hiệu năng xử lý AI (TOPS)", "GPU - TOPS"})
     private String gpuAiPerformanceTops;
 
     // RAM
@@ -150,6 +150,7 @@ public class LaptopExcelRequest {
     @ExcelColumn("Ngưỡng cảnh báo tồn")
     private Integer lowStockThreshold;
 
+    @ExcelColumn(value = "Danh mục", aliases = {"Category", "Phân loại"})
     private String category;
     private String tag;
     private String shortDescription;

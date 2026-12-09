@@ -32,14 +32,35 @@ public class CategoryBrandController {
     @Transactional
     public ResponseEntity<ApiResponse<Map<String, Object>>> getSummary() {
         List<Laptop> active = laptopRepository.findByDeleted(false);
+        List<Category> allCategories = new ArrayList<>(categoryRepository.findAll());
+        List<Brand> allBrands = new ArrayList<>(brandRepository.findAll());
 
-        // Auto-seed categories & brands from active laptops and link foreign keys
+        Map<String, Category> categoryByLowerName = new LinkedHashMap<>();
+        for (Category c : allCategories) {
+            if (c.getName() != null) {
+                categoryByLowerName.put(c.getName().trim().toLowerCase(Locale.ROOT), c);
+            }
+        }
+
+        Map<String, Brand> brandByLowerName = new LinkedHashMap<>();
+        for (Brand b : allBrands) {
+            if (b.getName() != null) {
+                brandByLowerName.put(b.getName().trim().toLowerCase(Locale.ROOT), b);
+            }
+        }
+
+        // Auto-seed any unlinked categories & brands from active laptops using in-memory lookup maps
         for (Laptop l : active) {
             boolean dirty = false;
             if (l.getCategory() != null && !l.getCategory().isBlank()) {
                 String catName = l.getCategory().trim();
-                Category cat = categoryRepository.findByNameIgnoreCase(catName)
-                        .orElseGet(() -> categoryRepository.save(Category.builder().name(catName).build()));
+                String catKey = catName.toLowerCase(Locale.ROOT);
+                Category cat = categoryByLowerName.get(catKey);
+                if (cat == null) {
+                    cat = categoryRepository.save(Category.builder().name(catName).build());
+                    categoryByLowerName.put(catKey, cat);
+                    allCategories.add(cat);
+                }
                 if (!cat.getCategoryId().equals(l.getCategoryId())) {
                     l.setCategoryId(cat.getCategoryId());
                     dirty = true;
@@ -47,8 +68,13 @@ public class CategoryBrandController {
             }
             if (l.getBrand() != null && !l.getBrand().isBlank()) {
                 String brandName = l.getBrand().trim();
-                Brand br = brandRepository.findByNameIgnoreCase(brandName)
-                        .orElseGet(() -> brandRepository.save(Brand.builder().name(brandName).build()));
+                String brandKey = brandName.toLowerCase(Locale.ROOT);
+                Brand br = brandByLowerName.get(brandKey);
+                if (br == null) {
+                    br = brandRepository.save(Brand.builder().name(brandName).build());
+                    brandByLowerName.put(brandKey, br);
+                    allBrands.add(br);
+                }
                 if (!br.getBrandId().equals(l.getBrandId())) {
                     l.setBrandId(br.getBrandId());
                     dirty = true;
@@ -61,32 +87,32 @@ public class CategoryBrandController {
 
         Map<String, Long> categoryCounts = active.stream()
                 .filter(l -> l.getCategory() != null && !l.getCategory().isBlank())
-                .collect(Collectors.groupingBy(l -> l.getCategory().trim().toLowerCase(), Collectors.counting()));
+                .collect(Collectors.groupingBy(l -> l.getCategory().trim().toLowerCase(Locale.ROOT), Collectors.counting()));
 
         Map<String, Long> brandCounts = active.stream()
                 .filter(l -> l.getBrand() != null && !l.getBrand().isBlank())
-                .collect(Collectors.groupingBy(l -> l.getBrand().trim().toLowerCase(), Collectors.counting()));
+                .collect(Collectors.groupingBy(l -> l.getBrand().trim().toLowerCase(Locale.ROOT), Collectors.counting()));
 
-        List<Map<String, Object>> categories = categoryRepository.findAll().stream()
+        List<Map<String, Object>> categories = allCategories.stream()
                 .sorted(Comparator.comparing(Category::getName, String.CASE_INSENSITIVE_ORDER))
                 .map(c -> {
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("id", c.getCategoryId());
                     m.put("name", c.getName());
                     m.put("description", c.getDescription() != null ? c.getDescription() : "");
-                    m.put("count", categoryCounts.getOrDefault(c.getName().trim().toLowerCase(), 0L));
+                    m.put("count", categoryCounts.getOrDefault(c.getName().trim().toLowerCase(Locale.ROOT), 0L));
                     return m;
                 })
                 .collect(Collectors.toList());
 
-        List<Map<String, Object>> brands = brandRepository.findAll().stream()
+        List<Map<String, Object>> brands = allBrands.stream()
                 .sorted(Comparator.comparing(Brand::getName, String.CASE_INSENSITIVE_ORDER))
                 .map(b -> {
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("id", b.getBrandId());
                     m.put("name", b.getName());
                     m.put("description", b.getDescription() != null ? b.getDescription() : "");
-                    m.put("count", brandCounts.getOrDefault(b.getName().trim().toLowerCase(), 0L));
+                    m.put("count", brandCounts.getOrDefault(b.getName().trim().toLowerCase(Locale.ROOT), 0L));
                     return m;
                 })
                 .collect(Collectors.toList());

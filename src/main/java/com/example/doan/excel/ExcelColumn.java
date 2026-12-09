@@ -12,6 +12,9 @@ public @interface ExcelColumn {
     // Tên cột trong Excel (header)
     String value();
 
+    // Các tên cột thay thế (aliases)
+    String[] aliases() default {};
+
     // Bắt buộc phải có dữ liệu hay không
     boolean required() default false;
 

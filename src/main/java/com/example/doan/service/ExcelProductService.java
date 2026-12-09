@@ -14,7 +14,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-
+import java.text.Normalizer;
 import java.util.*;
 
 @Service
@@ -68,8 +68,8 @@ public class ExcelProductService {
 
                     ExcelColumn col = field.getAnnotation(ExcelColumn.class);
 
-                    // Lấy dữ liệu từ Excel theo tên cột
-                    String rawValue = get(row, headerMap, col.value());
+                    // Lấy dữ liệu từ Excel theo tên cột (hỗ trợ aliases)
+                    String rawValue = get(row, headerMap, col);
 
                     // ========== REQUIRED VALIDATION ==========
                     if (col.required() && (rawValue == null || rawValue.isBlank())) {
@@ -123,19 +123,38 @@ public class ExcelProductService {
 
     private Map<String, Integer> buildHeader(Row row) {
         Map<String, Integer> map = new HashMap<>();
+        if (row == null) return map;
 
         for (Cell cell : row) {
-            map.put(formatter.formatCellValue(cell).trim(), cell.getColumnIndex());
+            map.put(normalizeHeader(formatter.formatCellValue(cell)), cell.getColumnIndex());
         }
 
         return map;
     }
 
+    private String normalizeHeader(String raw) {
+        if (raw == null) return "";
+        return Normalizer.normalize(raw, Normalizer.Form.NFC)
+                .trim()
+                .replaceAll("\\s+", " ")
+                .toLowerCase(Locale.ROOT)
+                .replace("hoạ", "họa")
+                .replace("hoả", "hỏa")
+                .replace("toà", "tòa");
+    }
+
     // ================= VALUE =================
 
-    private String get(Row row, Map<String, Integer> map, String header) {
-
-        Integer idx = map.get(header);
+    private String get(Row row, Map<String, Integer> map, ExcelColumn col) {
+        Integer idx = map.get(normalizeHeader(col.value()));
+        if (idx == null) {
+            for (String alias : col.aliases()) {
+                idx = map.get(normalizeHeader(alias));
+                if (idx != null) {
+                    break;
+                }
+            }
+        }
         if (idx == null) return null;
 
         Cell cell = row.getCell(idx);
