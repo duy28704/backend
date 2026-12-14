@@ -19,7 +19,6 @@ public class CartItemMapperImpl implements CartItemMapper {
         return CartItemDto.builder()
                 .id(item.getProduct().getProductId())
                 .quantity(item.getQuantity())
-                .configuration(item.getConfiguration())
                 .price(item.getPrice())
                 .subtotal(item.getSubtotal())
                 .build();

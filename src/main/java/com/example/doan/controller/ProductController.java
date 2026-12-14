@@ -1,17 +1,12 @@
 package com.example.doan.controller;
 
-import com.example.doan.dto.AiChatRequest;
-import com.example.doan.dto.AiChatResponse;
-import com.example.doan.dto.ChatHistoryMessageDto;
 import com.example.doan.dto.LaptopRequest;
 import com.example.doan.entity.Laptop;
 import com.example.doan.response.ApiResponse;
 import com.example.doan.response.ExcelResult;
-import com.example.doan.service.AiChatService;
 import com.example.doan.service.CloudinaryService;
 import com.example.doan.service.ProductService;
 import com.example.doan.entity.User;
-import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -29,7 +24,6 @@ public class ProductController {
 
     private final ProductService productService;
     private final CloudinaryService cloudinaryService;
-    private final AiChatService aiChatService;
 
     // =========================
     // GET ALL PRODUCTS
@@ -244,85 +238,6 @@ public class ProductController {
         } catch (Exception e) {
             return ResponseEntity.status(500).body("Error: " + e.getMessage());
         }
-    }
-
-    // =========================
-    // AI CHATBOT RECOMMENDATION
-    // =========================
-    @PostMapping("/ai-chat")
-    public ResponseEntity<ApiResponse<AiChatResponse>> askAiChat(
-            @RequestBody AiChatRequest request,
-            @AuthenticationPrincipal User user,
-            HttpServletRequest httpRequest
-    ) {
-        String clientIp = extractClientIp(httpRequest);
-        AiChatResponse chatResponse = aiChatService.recommendLaptops(request, clientIp, user);
-        ApiResponse<AiChatResponse> response = ApiResponse.<AiChatResponse>builder()
-                .timestamp(LocalDateTime.now())
-                .status(HttpStatus.OK.value())
-                .message("AI laptop recommendation success")
-                .data(chatResponse)
-                .build();
-        return ResponseEntity.ok(response);
-    }
-
-    @GetMapping("/ai-chat/history")
-    public ResponseEntity<ApiResponse<List<ChatHistoryMessageDto>>> getAiChatHistory(
-            @AuthenticationPrincipal User user
-    ) {
-        if (user == null || user.getUserId() == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(
-                    ApiResponse.<List<ChatHistoryMessageDto>>builder()
-                            .timestamp(LocalDateTime.now())
-                            .status(HttpStatus.UNAUTHORIZED.value())
-                            .message("Vui lòng đăng nhập để xem lịch sử chat AI.")
-                            .data(null)
-                            .build()
-            );
-        }
-        List<ChatHistoryMessageDto> history = aiChatService.getHistory(user.getUserId());
-        return ResponseEntity.ok(
-                ApiResponse.<List<ChatHistoryMessageDto>>builder()
-                        .timestamp(LocalDateTime.now())
-                        .status(HttpStatus.OK.value())
-                        .message("Get AI chat history success")
-                        .data(history)
-                        .build()
-        );
-    }
-
-    @DeleteMapping("/ai-chat/history")
-    public ResponseEntity<ApiResponse<Void>> clearAiChatHistory(
-            @AuthenticationPrincipal User user
-    ) {
-        if (user == null || user.getUserId() == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(
-                    ApiResponse.<Void>builder()
-                            .timestamp(LocalDateTime.now())
-                            .status(HttpStatus.UNAUTHORIZED.value())
-                            .message("Vui lòng đăng nhập để xóa lịch sử chat AI.")
-                            .data(null)
-                            .build()
-            );
-        }
-        aiChatService.clearHistory(user.getUserId());
-        return ResponseEntity.ok(
-                ApiResponse.<Void>builder()
-                        .timestamp(LocalDateTime.now())
-                        .status(HttpStatus.OK.value())
-                        .message("Clear AI chat history success")
-                        .data(null)
-                        .build()
-        );
-    }
-
-    private String extractClientIp(HttpServletRequest request) {
-        if (request == null) return "unknown";
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
     }
 
     // =========================

@@ -23,25 +23,6 @@ spring:
         connectTimeout: 15000
         socketTimeout: 30000
 
-  mail:
-    host: ${SPRING_MAIL_HOST}
-    port: ${SPRING_MAIL_PORT}
-    username: ${SPRING_MAIL_USERNAME}
-    password: ${SPRING_MAIL_PASSWORD}
-    default-encoding: UTF-8
-    properties:
-      mail:
-        smtp:
-          auth: true
-          connectiontimeout: 8000
-          timeout: 8000
-          writetimeout: 8000
-          starttls:
-            enable: true
-            required: true
-          ssl:
-            trust: smtp.gmail.com
-
   jpa:
     open-in-view: false
     hibernate:
@@ -77,14 +58,3 @@ vnpay:
   hash-secret: ${VNPAY_HASH_SECRET}
   return-url: ${VNPAY_RETURN_URL}
   frontend-url: ${VNPAY_FRONTEND_URL}
-
-cloudflare:
-  turnstile:
-    secret-key: ${CLOUDFLARE_TURNSTILE_SECRET_KEY}
-    site-key: ${CLOUDFLARE_TURNSTILE_SITE_KEY}
-    verify-url: https://challenges.cloudflare.com/turnstile/v0/siteverify
-
-ai:
-  gemini:
-    api-key: ${GEMINI_API_KEY:}
-    model: ${GEMINI_MODEL:gemini-3.5-flash-lite}

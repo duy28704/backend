@@ -35,26 +35,33 @@ public abstract class Product {
     @Column(columnDefinition = "TEXT")
     private String images;
 
-    private String brand;
-
     @Column(name = "brand_id")
     private Long brandId;
 
-    @ManyToOne(fetch = FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "brand_id", insertable = false, updatable = false)
     @com.fasterxml.jackson.annotation.JsonIgnore
     private Brand brandEntity;
 
-    @Column(length = 255)
-    private String category;
-
     @Column(name = "category_id")
     private Long categoryId;
 
-    @ManyToOne(fetch = FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "category_id", insertable = false, updatable = false)
     @com.fasterxml.jackson.annotation.JsonIgnore
     private Category categoryEntity;
+
+    @Transient
+    @com.fasterxml.jackson.annotation.JsonProperty("brand")
+    public String getBrand() {
+        return brandEntity != null ? brandEntity.getName() : null;
+    }
+
+    @Transient
+    @com.fasterxml.jackson.annotation.JsonProperty("category")
+    public String getCategory() {
+        return categoryEntity != null ? categoryEntity.getName() : null;
+    }
 
     @Column(columnDefinition = "TEXT")
     private String shortDescription;

@@ -7,8 +7,8 @@ import java.util.List;
 
 public interface CartService {
     List<CartItem> getCart(User user);
-    List<CartItem> addToCart(User user, Long productId, Integer quantity, String configuration);
-    List<CartItem> updateQuantity(User user, Long productId, String configuration, Integer quantity);
-    List<CartItem> removeItem(User user, Long productId, String configuration);
+    List<CartItem> addToCart(User user, Long productId, Integer quantity);
+    List<CartItem> updateQuantity(User user, Long productId, Integer quantity);
+    List<CartItem> removeItem(User user, Long productId);
     void clearCart(User user);
 }

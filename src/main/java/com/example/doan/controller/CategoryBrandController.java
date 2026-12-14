@@ -9,6 +9,7 @@ import com.example.doan.repository.LaptopRepository;
 import com.example.doan.response.ApiResponse;
 import com.example.doan.service.SearchService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,69 +30,19 @@ public class CategoryBrandController {
     private final SearchService searchService;
 
     @GetMapping("/summary")
-    @Transactional
+    @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<Map<String, Object>>> getSummary() {
         List<Laptop> active = laptopRepository.findByDeleted(false);
-        List<Category> allCategories = new ArrayList<>(categoryRepository.findAll());
-        List<Brand> allBrands = new ArrayList<>(brandRepository.findAll());
+        List<Category> allCategories = categoryRepository.findAll();
+        List<Brand> allBrands = brandRepository.findAll();
 
-        Map<String, Category> categoryByLowerName = new LinkedHashMap<>();
-        for (Category c : allCategories) {
-            if (c.getName() != null) {
-                categoryByLowerName.put(c.getName().trim().toLowerCase(Locale.ROOT), c);
-            }
-        }
+        Map<Long, Long> categoryCounts = active.stream()
+                .filter(l -> l.getCategoryId() != null)
+                .collect(Collectors.groupingBy(Laptop::getCategoryId, Collectors.counting()));
 
-        Map<String, Brand> brandByLowerName = new LinkedHashMap<>();
-        for (Brand b : allBrands) {
-            if (b.getName() != null) {
-                brandByLowerName.put(b.getName().trim().toLowerCase(Locale.ROOT), b);
-            }
-        }
-
-        // Auto-seed any unlinked categories & brands from active laptops using in-memory lookup maps
-        for (Laptop l : active) {
-            boolean dirty = false;
-            if (l.getCategory() != null && !l.getCategory().isBlank()) {
-                String catName = l.getCategory().trim();
-                String catKey = catName.toLowerCase(Locale.ROOT);
-                Category cat = categoryByLowerName.get(catKey);
-                if (cat == null) {
-                    cat = categoryRepository.save(Category.builder().name(catName).build());
-                    categoryByLowerName.put(catKey, cat);
-                    allCategories.add(cat);
-                }
-                if (!cat.getCategoryId().equals(l.getCategoryId())) {
-                    l.setCategoryId(cat.getCategoryId());
-                    dirty = true;
-                }
-            }
-            if (l.getBrand() != null && !l.getBrand().isBlank()) {
-                String brandName = l.getBrand().trim();
-                String brandKey = brandName.toLowerCase(Locale.ROOT);
-                Brand br = brandByLowerName.get(brandKey);
-                if (br == null) {
-                    br = brandRepository.save(Brand.builder().name(brandName).build());
-                    brandByLowerName.put(brandKey, br);
-                    allBrands.add(br);
-                }
-                if (!br.getBrandId().equals(l.getBrandId())) {
-                    l.setBrandId(br.getBrandId());
-                    dirty = true;
-                }
-            }
-            if (dirty) {
-                laptopRepository.save(l);
-            }
-        }
-
-        Map<String, Long> categoryCounts = active.stream()
-                .filter(l -> l.getCategory() != null && !l.getCategory().isBlank())
-                .collect(Collectors.groupingBy(l -> l.getCategory().trim().toLowerCase(Locale.ROOT), Collectors.counting()));
-
-        Map<String, Long> brandCounts = active.stream()
-                .filter(l -> l.getBrand() != null && !l.getBrand().isBlank())
-                .collect(Collectors.groupingBy(l -> l.getBrand().trim().toLowerCase(Locale.ROOT), Collectors.counting()));
+        Map<Long, Long> brandCounts = active.stream()
+                .filter(l -> l.getBrandId() != null)
+                .collect(Collectors.groupingBy(Laptop::getBrandId, Collectors.counting()));
 
         List<Map<String, Object>> categories = allCategories.stream()
                 .sorted(Comparator.comparing(Category::getName, String.CASE_INSENSITIVE_ORDER))
@@ -100,7 +51,7 @@ public class CategoryBrandController {
                     m.put("id", c.getCategoryId());
                     m.put("name", c.getName());
                     m.put("description", c.getDescription() != null ? c.getDescription() : "");
-                    m.put("count", categoryCounts.getOrDefault(c.getName().trim().toLowerCase(Locale.ROOT), 0L));
+                    m.put("count", categoryCounts.getOrDefault(c.getCategoryId(), 0L));
                     return m;
                 })
                 .collect(Collectors.toList());
@@ -112,7 +63,7 @@ public class CategoryBrandController {
                     m.put("id", b.getBrandId());
                     m.put("name", b.getName());
                     m.put("description", b.getDescription() != null ? b.getDescription() : "");
-                    m.put("count", brandCounts.getOrDefault(b.getName().trim().toLowerCase(Locale.ROOT), 0L));
+                    m.put("count", brandCounts.getOrDefault(b.getBrandId(), 0L));
                     return m;
                 })
                 .collect(Collectors.toList());
@@ -164,6 +115,7 @@ public class CategoryBrandController {
 
     @PutMapping("/{id}")
     @Transactional
+    @CacheEvict(value = {"laptops", "laptop"}, allEntries = true)
     public ResponseEntity<ApiResponse<Map<String, Object>>> update(
             @PathVariable Long id,
             @RequestBody Map<String, String> body
@@ -186,21 +138,18 @@ public class CategoryBrandController {
             }
             brand.setName(cleanNewName);
             brand.setDescription(description);
-            brandRepository.save(brand);
+            Brand savedBrand = brandRepository.save(brand);
 
-            for (Laptop l : laptopRepository.findByDeleted(false)) {
-                if (l.getBrand() != null && l.getBrand().trim().equalsIgnoreCase(oldName.trim())) {
-                    l.setBrand(cleanNewName);
-                    laptopRepository.save(l);
-                    searchService.indexProduct(l);
-                }
+            for (Laptop l : laptopRepository.findByBrandIdAndDeletedFalse(id)) {
+                l.setBrandEntity(savedBrand);
+                searchService.indexProduct(l);
             }
 
             return ResponseEntity.ok(ApiResponse.<Map<String, Object>>builder()
                     .timestamp(LocalDateTime.now())
                     .status(HttpStatus.OK.value())
                     .message("Cập nhật thương hiệu thành công.")
-                    .data(Map.of("id", brand.getBrandId(), "name", brand.getName(), "description", brand.getDescription() != null ? brand.getDescription() : ""))
+                    .data(Map.of("id", savedBrand.getBrandId(), "name", savedBrand.getName(), "description", savedBrand.getDescription() != null ? savedBrand.getDescription() : ""))
                     .build());
         } else {
             Category category = categoryRepository.findById(id)
@@ -211,21 +160,18 @@ public class CategoryBrandController {
             }
             category.setName(cleanNewName);
             category.setDescription(description);
-            categoryRepository.save(category);
+            Category savedCategory = categoryRepository.save(category);
 
-            for (Laptop l : laptopRepository.findByDeleted(false)) {
-                if (l.getCategory() != null && l.getCategory().trim().equalsIgnoreCase(oldName.trim())) {
-                    l.setCategory(cleanNewName);
-                    laptopRepository.save(l);
-                    searchService.indexProduct(l);
-                }
+            for (Laptop l : laptopRepository.findByCategoryIdAndDeletedFalse(id)) {
+                l.setCategoryEntity(savedCategory);
+                searchService.indexProduct(l);
             }
 
             return ResponseEntity.ok(ApiResponse.<Map<String, Object>>builder()
                     .timestamp(LocalDateTime.now())
                     .status(HttpStatus.OK.value())
                     .message("Cập nhật danh mục thành công.")
-                    .data(Map.of("id", category.getCategoryId(), "name", category.getName(), "description", category.getDescription() != null ? category.getDescription() : ""))
+                    .data(Map.of("id", savedCategory.getCategoryId(), "name", savedCategory.getName(), "description", savedCategory.getDescription() != null ? savedCategory.getDescription() : ""))
                     .build());
         }
     }
@@ -236,15 +182,12 @@ public class CategoryBrandController {
             @PathVariable Long id,
             @RequestParam(defaultValue = "category") String type
     ) {
-        List<Laptop> active = laptopRepository.findByDeleted(false);
         if ("brand".equalsIgnoreCase(type)) {
             Brand brand = brandRepository.findById(id)
                     .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thương hiệu."));
-            long count = active.stream()
-                    .filter(l -> l.getBrand() != null && l.getBrand().trim().equalsIgnoreCase(brand.getName().trim()))
-                    .count();
+            long count = laptopRepository.countByBrandId(id);
             if (count > 0) {
-                throw new IllegalArgumentException("Không thể xóa thương hiệu '" + brand.getName() + "' vì vẫn còn " + count + " sản phẩm đang kinh doanh. Hãy chuyển nhóm trước.");
+                throw new IllegalArgumentException("Không thể xóa thương hiệu '" + brand.getName() + "' vì vẫn còn " + count + " sản phẩm liên kết. Hãy chuyển nhóm trước.");
             }
             brandRepository.delete(brand);
             return ResponseEntity.ok(ApiResponse.<Void>builder()
@@ -255,11 +198,9 @@ public class CategoryBrandController {
         } else {
             Category category = categoryRepository.findById(id)
                     .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy danh mục."));
-            long count = active.stream()
-                    .filter(l -> l.getCategory() != null && l.getCategory().trim().equalsIgnoreCase(category.getName().trim()))
-                    .count();
+            long count = laptopRepository.countByCategoryId(id);
             if (count > 0) {
-                throw new IllegalArgumentException("Không thể xóa danh mục '" + category.getName() + "' vì vẫn còn " + count + " sản phẩm đang kinh doanh. Hãy chuyển nhóm trước.");
+                throw new IllegalArgumentException("Không thể xóa danh mục '" + category.getName() + "' vì vẫn còn " + count + " sản phẩm liên kết. Hãy chuyển nhóm trước.");
             }
             categoryRepository.delete(category);
             return ResponseEntity.ok(ApiResponse.<Void>builder()
@@ -272,6 +213,7 @@ public class CategoryBrandController {
 
     @PostMapping("/rename")
     @Transactional
+    @CacheEvict(value = {"laptops", "laptop"}, allEntries = true)
     public ResponseEntity<ApiResponse<Integer>> rename(@RequestBody Map<String, String> body) {
         String type = body.get("type");
         String oldName = body.get("oldName");
@@ -280,33 +222,31 @@ public class CategoryBrandController {
         if (oldName == null || oldName.isBlank() || newName == null || newName.isBlank()) {
             throw new IllegalArgumentException("Tên cũ và tên mới không được để trống.");
         }
+        String cleanNewName = newName.trim();
+        int updatedCount = 0;
 
         if ("brand".equalsIgnoreCase(type)) {
-            brandRepository.findByNameIgnoreCase(oldName.trim()).ifPresent(b -> {
-                b.setName(newName.trim());
-                brandRepository.save(b);
-            });
-        } else {
-            categoryRepository.findByNameIgnoreCase(oldName.trim()).ifPresent(c -> {
-                c.setName(newName.trim());
-                categoryRepository.save(c);
-            });
-        }
-
-        List<Laptop> active = laptopRepository.findByDeleted(false);
-        int updatedCount = 0;
-        for (Laptop laptop : active) {
-            if ("brand".equalsIgnoreCase(type)) {
-                if (laptop.getBrand() != null && laptop.getBrand().trim().equalsIgnoreCase(oldName.trim())) {
-                    laptop.setBrand(newName.trim());
-                    laptopRepository.save(laptop);
+            Optional<Brand> brandOpt = brandRepository.findByNameIgnoreCase(oldName.trim());
+            if (brandOpt.isPresent()) {
+                Brand brand = brandOpt.get();
+                brand.setName(cleanNewName);
+                Brand savedBrand = brandRepository.save(brand);
+                List<Laptop> affected = laptopRepository.findByBrandIdAndDeletedFalse(savedBrand.getBrandId());
+                for (Laptop laptop : affected) {
+                    laptop.setBrandEntity(savedBrand);
                     searchService.indexProduct(laptop);
                     updatedCount++;
                 }
-            } else {
-                if (laptop.getCategory() != null && laptop.getCategory().trim().equalsIgnoreCase(oldName.trim())) {
-                    laptop.setCategory(newName.trim());
-                    laptopRepository.save(laptop);
+            }
+        } else {
+            Optional<Category> catOpt = categoryRepository.findByNameIgnoreCase(oldName.trim());
+            if (catOpt.isPresent()) {
+                Category category = catOpt.get();
+                category.setName(cleanNewName);
+                Category savedCat = categoryRepository.save(category);
+                List<Laptop> affected = laptopRepository.findByCategoryIdAndDeletedFalse(savedCat.getCategoryId());
+                for (Laptop laptop : affected) {
+                    laptop.setCategoryEntity(savedCat);
                     searchService.indexProduct(laptop);
                     updatedCount++;
                 }
@@ -323,6 +263,7 @@ public class CategoryBrandController {
 
     @PostMapping("/reassign")
     @Transactional
+    @CacheEvict(value = {"laptops", "laptop"}, allEntries = true)
     public ResponseEntity<ApiResponse<Integer>> reassign(@RequestBody Map<String, String> body) {
         String type = body.get("type");
         String fromName = body.get("fromName");
@@ -335,19 +276,30 @@ public class CategoryBrandController {
             throw new IllegalArgumentException("Không thể xóa hoặc bỏ trống phân loại của các sản phẩm đang kinh doanh nếu chưa chọn danh mục/thương hiệu thay thế.");
         }
 
-        List<Laptop> active = laptopRepository.findByDeleted(false);
+        String cleanToName = toName.trim();
         int updatedCount = 0;
-        for (Laptop laptop : active) {
-            if ("brand".equalsIgnoreCase(type)) {
-                if (laptop.getBrand() != null && laptop.getBrand().trim().equalsIgnoreCase(fromName.trim())) {
-                    laptop.setBrand(toName.trim());
+
+        if ("brand".equalsIgnoreCase(type)) {
+            Optional<Brand> fromBrand = brandRepository.findByNameIgnoreCase(fromName.trim());
+            if (fromBrand.isPresent()) {
+                Brand toBrand = brandRepository.findByNameIgnoreCase(cleanToName)
+                        .orElseGet(() -> brandRepository.save(Brand.builder().name(cleanToName).build()));
+                for (Laptop laptop : laptopRepository.findByBrandIdAndDeletedFalse(fromBrand.get().getBrandId())) {
+                    laptop.setBrandId(toBrand.getBrandId());
+                    laptop.setBrandEntity(toBrand);
                     laptopRepository.save(laptop);
                     searchService.indexProduct(laptop);
                     updatedCount++;
                 }
-            } else {
-                if (laptop.getCategory() != null && laptop.getCategory().trim().equalsIgnoreCase(fromName.trim())) {
-                    laptop.setCategory(toName.trim());
+            }
+        } else {
+            Optional<Category> fromCat = categoryRepository.findByNameIgnoreCase(fromName.trim());
+            if (fromCat.isPresent()) {
+                Category toCat = categoryRepository.findByNameIgnoreCase(cleanToName)
+                        .orElseGet(() -> categoryRepository.save(Category.builder().name(cleanToName).build()));
+                for (Laptop laptop : laptopRepository.findByCategoryIdAndDeletedFalse(fromCat.get().getCategoryId())) {
+                    laptop.setCategoryId(toCat.getCategoryId());
+                    laptop.setCategoryEntity(toCat);
                     laptopRepository.save(laptop);
                     searchService.indexProduct(laptop);
                     updatedCount++;
@@ -358,7 +310,7 @@ public class CategoryBrandController {
         return ResponseEntity.ok(ApiResponse.<Integer>builder()
                 .timestamp(LocalDateTime.now())
                 .status(HttpStatus.OK.value())
-                .message("Đã chuyển " + updatedCount + " sản phẩm sang " + toName.trim())
+                .message("Đã chuyển " + updatedCount + " sản phẩm sang " + cleanToName)
                 .data(updatedCount)
                 .build());
     }

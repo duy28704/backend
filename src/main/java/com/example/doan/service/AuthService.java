@@ -16,33 +16,20 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
-import java.security.SecureRandom;
 import java.time.LocalDateTime;
-
-import com.example.doan.entity.Otp;
-import com.example.doan.repository.OtpRepository;
-
-import java.util.Map;
-import java.util.UUID;
-import java.util.HashMap;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class AuthService {
 
-    private static final SecureRandom OTP_RANDOM = new SecureRandom();
-
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
     private final AuthenticationManager authenticationManager;
-    private final EmailService emailService;
-    private final OtpRepository otpRepository;
-    private final TurnstileService turnstileService;
 
     // =========================
-    // REGISTER (CAPTCHA + OTP)
+    // REGISTER (1-STEP)
     // =========================
     public ApiResponse<AuthResponse> register(
             RegisterRequest request
@@ -54,49 +41,15 @@ public class AuthService {
         }
         email = email.trim();
 
+        if (request.getPassword() == null || request.getPassword().isEmpty()) {
+            log.warn("Đăng ký thất bại: mật khẩu bị trống");
+            throw new RuntimeException("Mật khẩu là bắt buộc.");
+        }
+
         if (userRepository.existsByEmail(email)) {
             log.warn("Đăng ký thất bại: email này đã tồn tại trên hệ thống: {}", email);
             throw new RuntimeException("Email đã được sử dụng.");
         }
-
-        // Bước 1: Chưa có OTP -> kiểm tra CAPTCHA và gửi OTP qua email
-        if (request.getOtp() == null || request.getOtp().trim().isEmpty()) {
-            boolean isCaptchaValid = false;
-            if (request.getTurnstileToken() != null && !request.getTurnstileToken().trim().isEmpty()) {
-                isCaptchaValid = turnstileService.verifyToken(request.getTurnstileToken());
-            }
-
-            if (!isCaptchaValid) {
-                throw new RuntimeException("Xác minh bảo mật (CAPTCHA) không thành công. Vui lòng thử lại.");
-            }
-
-            createAndSendOtp(email, email, null);
-
-            AuthResponse otpResp = AuthResponse.builder()
-                    .username(email)
-                    .email(email)
-                    .message("OTP_REQUIRED")
-                    .build();
-
-            return ApiResponse.<AuthResponse>builder()
-                    .timestamp(LocalDateTime.now())
-                    .status(200)
-                    .message("OTP_REQUIRED")
-                    .data(otpResp)
-                    .build();
-        }
-
-        // Bước 2: Đã có OTP -> xác minh OTP và tạo tài khoản
-        java.time.Instant now = java.time.Instant.now();
-        Otp otpRecord = otpRepository.findTopByUsernameOrderByExpiryDesc(email).orElse(null);
-        if (otpRecord == null || otpRecord.getExpiry().isBefore(now)) {
-            if (otpRecord != null) otpRepository.delete(otpRecord);
-            throw new RuntimeException("Mã OTP đã hết hạn hoặc không tồn tại. Vui lòng gửi lại.");
-        }
-        if (!otpRecord.getCode().equals(request.getOtp().trim())) {
-            throw new RuntimeException("Mã OTP nhập vào không chính xác.");
-        }
-        otpRepository.delete(otpRecord);
 
         String name = request.getName() != null ? request.getName() : request.getFullName();
         if (name == null || name.trim().isEmpty()) {
@@ -147,22 +100,11 @@ public class AuthService {
     }
 
     // =========================
-    // LOGIN
+    // LOGIN (1-STEP)
     // =========================
     public ApiResponse<AuthResponse> login(
             LoginRequest request
     ) {
-        // 1. Validate CAPTCHA (Cloudflare Turnstile token)
-        boolean isCaptchaValid = false;
-        if (request.getTurnstileToken() != null && !request.getTurnstileToken().trim().isEmpty()) {
-            isCaptchaValid = turnstileService.verifyToken(request.getTurnstileToken());
-        }
-
-        if (!isCaptchaValid) {
-            log.warn("Đăng nhập thất bại: Xác minh bảo mật (CAPTCHA) không chính xác hoặc đã hết hạn.");
-            throw new RuntimeException("Xác minh bảo mật (CAPTCHA) không thành công. Vui lòng thử lại.");
-        }
-
         String identifier = request.getEmail() != null ? request.getEmail().trim() : request.getUsername();
         if (identifier == null || identifier.isEmpty()) {
             log.warn("Đăng nhập thất bại: thiếu thông tin email");
@@ -176,6 +118,11 @@ public class AuthService {
                     return new RuntimeException("Tài khoản không tồn tại trên hệ thống. Vui lòng đăng ký tài khoản mới.");
                 });
 
+        if (!user.isEnabled()) {
+            log.warn("Đăng nhập thất bại: Tài khoản đã bị khóa: {}", user.getUsername());
+            throw new RuntimeException("Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.");
+        }
+
         try {
             authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(
@@ -187,47 +134,6 @@ public class AuthService {
             log.warn("Đăng nhập thất bại: Mật khẩu không chính xác cho người dùng={}", user.getUsername());
             throw new RuntimeException("Mật khẩu đăng nhập không chính xác. Vui lòng kiểm tra lại.");
         }
-
-        // 2. Generate and send OTP
-        createAndSendOtp(user.getUsername(), user.getEmail(), user.getUserId());
-
-        AuthResponse authResponse = AuthResponse.builder()
-                .username(user.getUsername())
-                .email(user.getEmail())
-                .message("OTP_REQUIRED")
-                .build();
-
-        return ApiResponse.<AuthResponse>builder()
-                .timestamp(LocalDateTime.now())
-                .status(200)
-                .message("OTP_REQUIRED")
-                .data(authResponse)
-                .build();
-    }
-
-    public ApiResponse<AuthResponse> verifyOtp(String username, String otp) {
-        if (username == null || otp == null) {
-            throw new RuntimeException("Tên đăng nhập và mã OTP là bắt buộc.");
-        }
-
-        java.time.Instant now = java.time.Instant.now();
-        Otp otpRecord = otpRepository.findTopByUsernameOrderByExpiryDesc(username).orElse(null);
-        if (otpRecord == null || otpRecord.getExpiry().isBefore(now)) {
-            if (otpRecord != null) {
-                otpRepository.delete(otpRecord);
-            }
-            throw new RuntimeException("Mã OTP đã hết hạn hoặc không tồn tại. Vui lòng gửi lại.");
-        }
-
-        if (!otpRecord.getCode().equals(otp.trim())) {
-            throw new RuntimeException("Mã OTP nhập vào không chính xác.");
-        }
-
-        // Consume OTP
-        otpRepository.delete(otpRecord);
-
-        User user = userRepository.findByEmail(username)
-                .orElseThrow(() -> new RuntimeException("Tài khoản người dùng không tồn tại."));
 
         String accessToken = jwtUtil.generateToken(user.getUsername());
         String refreshToken = jwtUtil.generateRefreshToken(user.getUsername());
@@ -377,59 +283,6 @@ public class AuthService {
                 .message("Refresh Token Success")
                 .data(response)
                 .build();
-    }
-
-    public ApiResponse<Void> resendOtp(String username) {
-        User user = userRepository.findByEmail(username)
-                .orElse(null);
-
-        String targetKey = user != null ? user.getUsername() : username;
-        String targetEmail = user != null ? user.getEmail() : username;
-
-        if (targetEmail == null || !targetEmail.contains("@")) {
-            throw new RuntimeException("Tài khoản hoặc email không hợp lệ.");
-        }
-
-        // Generate new OTP
-        createAndSendOtp(targetKey, targetEmail, user != null ? user.getUserId() : null);
-
-        return ApiResponse.<Void>builder()
-                .timestamp(LocalDateTime.now())
-                .status(200)
-                .message("OTP_RESENT")
-                .build();
-    }
-
-    private String generateOtpCode() {
-        return String.format("%06d", OTP_RANDOM.nextInt(1_000_000));
-    }
-
-    private void createAndSendOtp(String usernameKey, String targetEmail, Long userId) {
-        String otpCode = generateOtpCode();
-        java.time.Instant now = java.time.Instant.now();
-        try {
-            otpRepository.deleteByExpiryBefore(now);
-        } catch (Exception ignored) {
-        }
-        otpRepository.deleteByUsername(usernameKey);
-
-        Otp otp = Otp.builder()
-                .userId(userId)
-                .username(usernameKey)
-                .code(otpCode)
-                .expiry(now.plusSeconds(300))
-                .build();
-        Otp saved = otpRepository.save(otp);
-
-        try {
-            emailService.sendOtp(targetEmail, otpCode);
-        } catch (RuntimeException ex) {
-            try {
-                otpRepository.delete(saved);
-            } catch (Exception ignored) {
-            }
-            throw ex;
-        }
     }
 }
 

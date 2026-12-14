@@ -12,7 +12,6 @@ import lombok.NoArgsConstructor;
 public class CartItemDto {
     private Long id;
     private Integer quantity;
-    private String configuration;
     private Double price;
     private Double subtotal;
 }

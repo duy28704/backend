@@ -16,8 +16,4 @@ public class RegisterRequest {
     private String name;
 
     private String phone;
-
-    private String turnstileToken;
-
-    private String otp;
 }

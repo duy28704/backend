@@ -28,9 +28,6 @@ public class CartItem {
     @Column(nullable = false)
     private Integer quantity;
 
-    @Column(name = "config", nullable = false)
-    private String configuration;
-
     private Double price;
 
     private Double subtotal;

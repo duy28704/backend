@@ -45,7 +45,7 @@ public class CartController {
             @AuthenticationPrincipal User user,
             @RequestBody CartItemRequest request
     ) {
-        List<CartItem> items = cartService.addToCart(user, request.getProductId(), request.getQuantity(), request.getConfiguration());
+        List<CartItem> items = cartService.addToCart(user, request.getProductId(), request.getQuantity());
         List<CartItemDto> dtoList = cartItemMapper.toDtoList(items);
 
         ApiResponse<List<CartItemDto>> response = ApiResponse.<List<CartItemDto>>builder()
@@ -63,7 +63,7 @@ public class CartController {
             @AuthenticationPrincipal User user,
             @RequestBody CartItemUpdateRequest request
     ) {
-        List<CartItem> items = cartService.updateQuantity(user, request.getProductId(), request.getConfiguration(), request.getQuantity());
+        List<CartItem> items = cartService.updateQuantity(user, request.getProductId(), request.getQuantity());
         List<CartItemDto> dtoList = cartItemMapper.toDtoList(items);
 
         ApiResponse<List<CartItemDto>> response = ApiResponse.<List<CartItemDto>>builder()
@@ -79,10 +79,9 @@ public class CartController {
     @DeleteMapping("/remove")
     public ResponseEntity<ApiResponse<List<CartItemDto>>> removeItem(
             @AuthenticationPrincipal User user,
-            @RequestParam Long productId,
-            @RequestParam String configuration
+            @RequestParam Long productId
     ) {
-        List<CartItem> items = cartService.removeItem(user, productId, configuration);
+        List<CartItem> items = cartService.removeItem(user, productId);
         List<CartItemDto> dtoList = cartItemMapper.toDtoList(items);
 
         ApiResponse<List<CartItemDto>> response = ApiResponse.<List<CartItemDto>>builder()

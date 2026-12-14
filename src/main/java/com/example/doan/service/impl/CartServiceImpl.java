@@ -30,9 +30,9 @@ public class CartServiceImpl implements CartService {
 
     @Override
     @Transactional
-    public List<CartItem> addToCart(User user, Long productId, Integer quantity, String configuration) {
-        log.info("Thêm sản phẩm vào giỏ hàng cho người dùng '{}': ID sản phẩm={}, số lượng={}, cấu hình='{}'", 
-                user.getEmail(), productId, quantity, configuration);
+    public List<CartItem> addToCart(User user, Long productId, Integer quantity) {
+        log.info("Thêm sản phẩm vào giỏ hàng cho người dùng '{}': ID sản phẩm={}, số lượng={}", 
+                user.getEmail(), productId, quantity);
                 
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> {
@@ -41,10 +41,9 @@ public class CartServiceImpl implements CartService {
                 });
 
         Optional<CartItem> existingItemOpt = cartItemRepository
-                .findByUserAndProductIdAndConfiguration(user, productId, configuration);
+                .findByUserAndProductId(user, productId);
 
-        Double basePrice = parsePrice(product.getPrice());
-        Double finalPrice = getPriceForConfig(basePrice, configuration);
+        Double finalPrice = parsePrice(product.getPrice());
 
         if (existingItemOpt.isPresent()) {
             CartItem existingItem = existingItemOpt.get();
@@ -59,7 +58,6 @@ public class CartServiceImpl implements CartService {
                     .user(user)
                     .product(product)
                     .quantity(quantity)
-                    .configuration(configuration)
                     .price(finalPrice)
                     .subtotal(finalPrice * quantity)
                     .build();
@@ -72,12 +70,12 @@ public class CartServiceImpl implements CartService {
 
     @Override
     @Transactional
-    public List<CartItem> updateQuantity(User user, Long productId, String configuration, Integer quantity) {
-        log.info("Cập nhật số lượng sản phẩm ID={} trong giỏ hàng của '{}' thành: {} (cấu hình='{}')", 
-                productId, user.getEmail(), quantity, configuration);
+    public List<CartItem> updateQuantity(User user, Long productId, Integer quantity) {
+        log.info("Cập nhật số lượng sản phẩm ID={} trong giỏ hàng của '{}' thành: {}", 
+                productId, user.getEmail(), quantity);
                 
         Optional<CartItem> itemOpt = cartItemRepository
-                .findByUserAndProductIdAndConfiguration(user, productId, configuration);
+                .findByUserAndProductId(user, productId);
 
         if (itemOpt.isPresent()) {
             CartItem item = itemOpt.get();
@@ -86,16 +84,15 @@ public class CartServiceImpl implements CartService {
                 log.info("Xóa hoàn toàn sản phẩm ID={} ra khỏi giỏ hàng do số lượng <= 0", productId);
             } else {
                 item.setQuantity(quantity);
-                Double basePrice = parsePrice(item.getProduct().getPrice());
-                Double finalPrice = getPriceForConfig(basePrice, configuration);
+                Double finalPrice = parsePrice(item.getProduct().getPrice());
                 item.setPrice(finalPrice);
                 item.setSubtotal(finalPrice * quantity);
                 cartItemRepository.save(item);
                 log.info("Đã cập nhật số lượng mới trong giỏ hàng thành công");
             }
         } else {
-            log.warn("Không tìm thấy sản phẩm ID={} với cấu hình '{}' trong giỏ hàng của người dùng '{}' để cập nhật", 
-                    productId, configuration, user.getEmail());
+            log.warn("Không tìm thấy sản phẩm ID={} trong giỏ hàng của người dùng '{}' để cập nhật", 
+                    productId, user.getEmail());
         }
 
         return getCart(user);
@@ -103,9 +100,9 @@ public class CartServiceImpl implements CartService {
 
     @Override
     @Transactional
-    public List<CartItem> removeItem(User user, Long productId, String configuration) {
-        log.info("Xóa sản phẩm ID={} cấu hình '{}' khỏi giỏ hàng của người dùng: {}", productId, configuration, user.getEmail());
-        cartItemRepository.deleteByUserAndProductIdAndConfiguration(user, productId, configuration);
+    public List<CartItem> removeItem(User user, Long productId) {
+        log.info("Xóa sản phẩm ID={} khỏi giỏ hàng của người dùng: {}", productId, user.getEmail());
+        cartItemRepository.deleteByUserAndProductId(user, productId);
         return getCart(user);
     }
 
@@ -118,12 +115,5 @@ public class CartServiceImpl implements CartService {
 
     private Double parsePrice(Double price) {
         return price != null ? price : 0.0;
-    }
-
-    private Double getPriceForConfig(Double basePrice, String configuration) {
-        if (configuration != null && configuration.contains("Hiệu năng cao")) {
-            return basePrice + 2500000.0;
-        }
-        return basePrice;
     }
 }

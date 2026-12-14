@@ -214,8 +214,8 @@ public class SearchServiceImpl implements SearchService {
             List<Laptop> allLaptops = laptopRepository.findByDeleted(false);
             dbLaptops = allLaptops.stream().filter(l -> {
                 // Check filters first
-                if (brandFilter != null && !l.getBrand().equalsIgnoreCase(brandFilter)) return false;
-                if (categoryFilter != null && !l.getCategory().equalsIgnoreCase(categoryFilter)) return false;
+                if (brandFilter != null && (l.getBrand() == null || !l.getBrand().equalsIgnoreCase(brandFilter))) return false;
+                if (categoryFilter != null && (l.getCategory() == null || !l.getCategory().equalsIgnoreCase(categoryFilter))) return false;
                 
                 double p = l.getPrice() != null ? l.getPrice() : 0.0;
                 if (minPrice != null && p < minPrice) return false;

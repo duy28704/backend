@@ -3,10 +3,14 @@ package com.example.doan.service;
 
 import com.example.doan.dto.LaptopExcelRequest;
 import com.example.doan.dto.LaptopRequest;
+import com.example.doan.entity.Brand;
+import com.example.doan.entity.Category;
 import com.example.doan.entity.Laptop;
 import com.example.doan.entity.NotificationType;
 import com.example.doan.entity.Product;
 import com.example.doan.excel.ExcelColumn;
+import com.example.doan.repository.BrandRepository;
+import com.example.doan.repository.CategoryRepository;
 import com.example.doan.repository.LaptopRepository;
 import com.example.doan.response.ExcelError;
 import com.example.doan.response.ExcelResult;
@@ -38,19 +42,25 @@ public class ProductService {
     private final CloudinaryService cloudinaryService;
     private final SearchService searchService;
     private final NotificationService notificationService;
+    private final BrandRepository brandRepository;
+    private final CategoryRepository categoryRepository;
 
     public ProductService(
             LaptopRepository laptopRepository,
             ExcelProductService excelProductService,
             CloudinaryService cloudinaryService,
             SearchService searchService,
-            NotificationService notificationService
+            NotificationService notificationService,
+            BrandRepository brandRepository,
+            CategoryRepository categoryRepository
     ) {
         this.laptopRepository = laptopRepository;
         this.excelProductService = excelProductService;
         this.cloudinaryService = cloudinaryService;
         this.searchService = searchService;
         this.notificationService = notificationService;
+        this.brandRepository = brandRepository;
+        this.categoryRepository = categoryRepository;
     }
 
     private String getCurrentUsername() {
@@ -116,11 +126,13 @@ public class ProductService {
     @CacheEvict(value = {"laptops", "laptop"}, allEntries = true)
     public List<Laptop> createManyLaptops(List<LaptopRequest> requests) {
         log.info("Bắt đầu tạo nhiều sản phẩm laptop cùng lúc, số lượng yêu cầu: {}", requests.size());
+        Map<String, Brand> brandCache = loadBrandCache();
+        Map<String, Category> categoryCache = loadCategoryCache();
         List<Laptop> laptops = new ArrayList<>();
 
         for (LaptopRequest request : requests) {
             Laptop laptop = new Laptop();
-            applyRequest(laptop, request);
+            applyRequest(laptop, request, brandCache, categoryCache);
             laptops.add(laptop);
         }
 
@@ -385,13 +397,16 @@ public class ProductService {
     }
 
     @Transactional
+    @CacheEvict(value = {"laptops", "laptop"}, allEntries = true)
     public List<Laptop> createManyLaptopsFromExcel(List<LaptopExcelRequest> requests) {
         log.info("Đang tạo danh sách gồm {} sản phẩm laptop từ dữ liệu Excel", requests.size());
+        Map<String, Brand> brandCache = loadBrandCache();
+        Map<String, Category> categoryCache = loadCategoryCache();
         List<Laptop> laptops = new ArrayList<>();
 
         for (LaptopExcelRequest request : requests) {
             Laptop laptop = new Laptop();
-            applyExcelRequest(laptop, request);
+            applyExcelRequest(laptop, request, brandCache, categoryCache);
             laptops.add(laptop);
         }
 
@@ -404,11 +419,15 @@ public class ProductService {
     }
 
     private void applyRequest(Laptop laptop, LaptopRequest request) {
+        applyRequest(laptop, request, null, null);
+    }
+
+    private void applyRequest(Laptop laptop, LaptopRequest request, Map<String, Brand> brandCache, Map<String, Category> categoryCache) {
         laptop.setName(request.getName().trim());
         laptop.setPrice(parseDouble(request.getPrice()));
         laptop.setLink(generateUniqueSlug(laptop.getProductId(), request.getName(), request.getLink()));
         laptop.setImages(trimToNull(request.getImages()));
-        laptop.setBrand(trimToNull(request.getBrand()));
+        assignBrandAndCategory(laptop, trimToNull(request.getBrand()), trimToNull(request.getCategory()), brandCache, categoryCache);
         laptop.setDescription(trimToNull(request.getDescription()));
 
         laptop.setCpuTechnology(trimToNull(request.getCpuTechnology()));
@@ -453,7 +472,6 @@ public class ProductService {
         laptop.setMaterial(trimToNull(request.getMaterial()));
         laptop.setMemoryCardReader(trimToNull(request.getMemoryCardReader()));
 
-        laptop.setCategory(trimToNull(request.getCategory()));
         laptop.setTag(trimToNull(request.getTag()));
         laptop.setShortDescription(trimToNull(request.getShortDescription()));
         laptop.setSpecsJson(trimToNull(request.getSpecsJson()));
@@ -466,12 +484,12 @@ public class ProductService {
         laptop.setUpdatedAt(Instant.now());
     }
 
-    private void applyExcelRequest(Laptop laptop, LaptopExcelRequest request) {
+    private void applyExcelRequest(Laptop laptop, LaptopExcelRequest request, Map<String, Brand> brandCache, Map<String, Category> categoryCache) {
         laptop.setName(request.getName().trim());
         laptop.setPrice(parseDouble(request.getPrice()));
         laptop.setLink(generateUniqueSlug(laptop.getProductId(), request.getName(), request.getLink()));
         laptop.setImages(trimToNull(request.getImages()));
-        laptop.setBrand(trimToNull(request.getBrand()));
+        assignBrandAndCategory(laptop, trimToNull(request.getBrand()), trimToNull(request.getCategory()), brandCache, categoryCache);
         laptop.setDescription(trimToNull(request.getDescription()));
 
         laptop.setCpuTechnology(trimToNull(request.getCpuTechnology()));
@@ -516,7 +534,6 @@ public class ProductService {
         laptop.setMaterial(trimToNull(request.getMaterial()));
         laptop.setMemoryCardReader(trimToNull(request.getMemoryCardReader()));
 
-        laptop.setCategory(trimToNull(request.getCategory()));
         laptop.setTag(trimToNull(request.getTag()));
         laptop.setShortDescription(trimToNull(request.getShortDescription()));
         laptop.setSpecsJson(trimToNull(request.getSpecsJson()));
@@ -527,6 +544,76 @@ public class ProductService {
         laptop.setDeleted(false);
         laptop.setDeletedAt(null);
         laptop.setUpdatedAt(Instant.now());
+    }
+
+    private void assignBrandAndCategory(
+            Laptop laptop,
+            String brandName,
+            String categoryName,
+            Map<String, Brand> brandCache,
+            Map<String, Category> categoryCache
+    ) {
+        Brand brand = resolveBrand(brandName, brandCache);
+        laptop.setBrandId(brand != null ? brand.getBrandId() : null);
+        laptop.setBrandEntity(brand);
+
+        Category category = resolveCategory(categoryName, categoryCache);
+        laptop.setCategoryId(category != null ? category.getCategoryId() : null);
+        laptop.setCategoryEntity(category);
+    }
+
+    private Map<String, Brand> loadBrandCache() {
+        Map<String, Brand> map = new HashMap<>();
+        for (Brand b : brandRepository.findAll()) {
+            if (b.getName() != null) {
+                map.put(b.getName().trim().toLowerCase(Locale.ROOT), b);
+            }
+        }
+        return map;
+    }
+
+    private Map<String, Category> loadCategoryCache() {
+        Map<String, Category> map = new HashMap<>();
+        for (Category c : categoryRepository.findAll()) {
+            if (c.getName() != null) {
+                map.put(c.getName().trim().toLowerCase(Locale.ROOT), c);
+            }
+        }
+        return map;
+    }
+
+    private Brand resolveBrand(String brandName, Map<String, Brand> cache) {
+        if (brandName == null || brandName.isBlank()) {
+            return null;
+        }
+        String clean = brandName.trim();
+        String key = clean.toLowerCase(Locale.ROOT);
+        if (cache != null && cache.containsKey(key)) {
+            return cache.get(key);
+        }
+        Brand resolved = brandRepository.findByNameIgnoreCase(clean)
+                .orElseGet(() -> brandRepository.save(Brand.builder().name(clean).build()));
+        if (cache != null) {
+            cache.put(key, resolved);
+        }
+        return resolved;
+    }
+
+    private Category resolveCategory(String categoryName, Map<String, Category> cache) {
+        if (categoryName == null || categoryName.isBlank()) {
+            return null;
+        }
+        String clean = categoryName.trim();
+        String key = clean.toLowerCase(Locale.ROOT);
+        if (cache != null && cache.containsKey(key)) {
+            return cache.get(key);
+        }
+        Category resolved = categoryRepository.findByNameIgnoreCase(clean)
+                .orElseGet(() -> categoryRepository.save(Category.builder().name(clean).build()));
+        if (cache != null) {
+            cache.put(key, resolved);
+        }
+        return resolved;
     }
 
     private String trimToNull(Object value) {
